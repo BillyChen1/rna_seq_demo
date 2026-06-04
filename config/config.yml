@@ -1,0 +1,50 @@
+# =============================================================================
+# RNA-seq Analysis Pipeline Configuration
+# =============================================================================
+# Change the 'project' field below to switch between projects.
+# All other paths and settings are derived from it.
+
+project: "Trpv1_pulpitis"   # <-- CHANGE THIS LINE ONLY to switch projects
+
+# -----------------------------------------------------------------------------
+# Paths (derived from project name, usually no need to change manually)
+# -----------------------------------------------------------------------------
+paths:
+  base_dir: "output/Trpv1_pulpitis/"
+  salmon_dir: "salmon_out/Trpv1_pulpitis"
+  tx2gene: "data/tx2gene_grcm39.csv"
+
+# -----------------------------------------------------------------------------
+# Group definitions
+# -----------------------------------------------------------------------------
+groups:
+  control: "control"        # Internal label for control group
+  control_desc: "WT"        # Value in group_info.csv "desc" column for control
+  treat: "treat"            # Internal label for treatment group
+  treat_desc: "CKO"         # Value in group_info.csv "desc" column for treatment
+
+# -----------------------------------------------------------------------------
+# Analysis thresholds
+# -----------------------------------------------------------------------------
+thresholds:
+  log2FC: 1.5               # Fold change threshold (raw value, e.g., 1.5 = 1.5-fold change)
+  pvalue: 0.05              # P-value threshold for significance
+  low_expression: 1         # Minimum count for low expression filter
+  min_replicates: 2         # Minimum number of replicates with expression > low_expression
+
+# -----------------------------------------------------------------------------
+# Species settings
+# -----------------------------------------------------------------------------
+species:
+  orgdb: "org.Mm.eg.db"     # Annotation database (mouse)
+  kegg_organism: "mmu"      # KEGG organism code (mouse)
+
+# -----------------------------------------------------------------------------
+# Plotting settings
+# -----------------------------------------------------------------------------
+plotting:
+  heatmap_n_colors: 50
+  top_genes_heatmap: 50     # Number of top genes to show in heatmap
+  show_categories: 10       # Number of categories to show in bar/dot plots
+  volcano_xlim: 10         # Volcano plot x-axis limit
+  volcano_ylim: 10         # Volcano plot y-axis limit
