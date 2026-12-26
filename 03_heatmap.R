@@ -10,7 +10,7 @@
 ###   - output/{project}/counts.Rdata            (from step 00, for TPM heatmap)
 ###
 ### Output:
-###   - Heatmaps saved as PNG files in output/{project}/
+###   - Heatmaps saved as PNG and vector PDF files in output/{project}/
 ### =============================================================================
 
 rm(list = ls())
@@ -31,15 +31,14 @@ base_dir      <- config$paths$base_dir
 log2FC_cutoff <- log(config$thresholds$log2FC, 2)  # log2(1.5) ≈ 0.585
 pvalue_cutoff <- config$thresholds$pvalue
 
-# Save a pheatmap object as a high-resolution PNG
-save_heatmap_png <- function(plot, filename, width = 8, height = 8, dpi = 300) {
-  ggplot2::ggsave(
-    filename = file.path(base_dir, filename),
+# Save a pheatmap object as matching high-resolution PNG and vector PDF files
+save_heatmap_pair <- function(plot, filename, width = 8, height = 8, dpi = 300) {
+  save_ggplot_pair(
     plot = plot$gtable,
+    filename = file.path(base_dir, filename),
     width = width,
     height = height,
-    dpi = dpi,
-    bg = "white"
+    dpi = dpi
   )
 }
 
@@ -91,7 +90,7 @@ p_heatmap_significant <- pheatmap(
   color = heatmap_colors(50),
   fontsize = 10
 )
-save_heatmap_png(p_heatmap_significant, "heatmap_significant.png")
+save_heatmap_pair(p_heatmap_significant, "heatmap_significant.png")
 
 # =============================================================================
 # 5. Top 50 up- and down-regulated genes (sorted by padj)
@@ -125,7 +124,7 @@ p_heatmap_top50 <- pheatmap(
   color = heatmap_colors(50),
   fontsize = 10
 )
-save_heatmap_png(p_heatmap_top50, "heatmap_top50.png")
+save_heatmap_pair(p_heatmap_top50, "heatmap_top50.png")
 
 # graph2ppt(file = file.path(base_dir, "figure.pdf"), append = TRUE)
 
@@ -147,6 +146,6 @@ p_heatmap_tpm <- pheatmap(
   color = heatmap_colors(50),
   border = FALSE
 )
-save_heatmap_png(p_heatmap_tpm, "heatmap_top50_tpm.png")
+save_heatmap_pair(p_heatmap_tpm, "heatmap_top50_tpm.png")
 
 cat("[03] Heatmaps completed\n")

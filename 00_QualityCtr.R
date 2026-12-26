@@ -12,7 +12,7 @@
 ### Output:
 ###   - output/{project}/counts.Rdata         (counts, counts_filter, tpm,
 ###                                             tpm_filter, metadata, group_list, txi)
-###   - QC plots saved as PNG files in output/{project}/
+###   - QC plots saved as PNG and vector PDF files in output/{project}/
 ### =============================================================================
 
 rm(list = ls())
@@ -130,22 +130,6 @@ source("utils/utils.R")
 config <- load_config()
 base_dir <- config$paths$base_dir
 
-# Save and display a base-graphics plot as a high-resolution PNG
-save_base_png <- function(draw_fun, filename, width, height, dpi = 300) {
-  grDevices::png(
-    filename = file.path(base_dir, filename),
-    width = width,
-    height = height,
-    units = "in",
-    res = dpi,
-    bg = "white"
-  )
-  draw_fun()
-  invisible(grDevices::dev.off())
-  draw_fun()
-  invisible(NULL)
-}
-
 load(file.path(base_dir, "counts.Rdata"))
 
 # Log-transform for downstream QC
@@ -160,7 +144,12 @@ draw_qc_boxplot <- function() {
           outline = FALSE,
           notch = FALSE)
 }
-save_base_png(draw_qc_boxplot, "qc_boxplot.png", width = 8, height = 6)
+save_base_plot_pair(
+  draw_qc_boxplot,
+  file.path(base_dir, "qc_boxplot.png"),
+  width = 8,
+  height = 6
+)
 
 # Sample-to-sample distance heatmap
 sampleDists <- dist(t(dat))
@@ -174,19 +163,22 @@ p_sample_distance <- pheatmap::pheatmap(
   angle_col = 45,
   color = colors
 )
-ggplot2::ggsave(
-  filename = file.path(base_dir, "qc_sample_distance_heatmap.png"),
-  plot = p_sample_distance$gtable,
+save_ggplot_pair(
+  p_sample_distance$gtable,
+  file.path(base_dir, "qc_sample_distance_heatmap.png"),
   width = 8,
-  height = 7,
-  dpi = 300,
-  bg = "white"
+  height = 7
 )
 
 # Hierarchical clustering dendrogram
 hc <- hclust(sampleDists)
 draw_qc_hclust <- function() plot(hc, main = "Sample clustering")
-save_base_png(draw_qc_hclust, "qc_hclust.png", width = 8, height = 6)
+save_base_plot_pair(
+  draw_qc_hclust,
+  file.path(base_dir, "qc_hclust.png"),
+  width = 8,
+  height = 6
+)
 
 # PCA visualization
 dat.pca <- PCA(t(dat), graph = FALSE)
@@ -202,13 +194,11 @@ p_pca <- fviz_pca_ind(
   mean.point = FALSE
 ) + coord_fixed(ratio = 1)
 print(p_pca)
-ggplot2::ggsave(
-  filename = file.path(base_dir, "qc_pca.png"),
-  plot = p_pca,
+save_ggplot_pair(
+  p_pca,
+  file.path(base_dir, "qc_pca.png"),
   width = 8,
-  height = 7,
-  dpi = 300,
-  bg = "white"
+  height = 7
 )
 
 # Heatmap of top 500 most variable genes
@@ -224,13 +214,11 @@ p_top500 <- pheatmap(
   color = heatmap_colors(50),
   border = FALSE
 )
-ggplot2::ggsave(
-  filename = file.path(base_dir, "qc_top500_heatmap.png"),
-  plot = p_top500$gtable,
+save_ggplot_pair(
+  p_top500$gtable,
+  file.path(base_dir, "qc_top500_heatmap.png"),
   width = 8,
-  height = 8,
-  dpi = 300,
-  bg = "white"
+  height = 8
 )
 
 # Correlation heatmap of top 500 most variable genes
@@ -244,13 +232,11 @@ p_correlation <- pheatmap::pheatmap(
   fontsize = 7,
   annotation_col = gl_df
 )
-ggplot2::ggsave(
-  filename = file.path(base_dir, "qc_correlation_heatmap.png"),
-  plot = p_correlation$gtable,
+save_ggplot_pair(
+  p_correlation$gtable,
+  file.path(base_dir, "qc_correlation_heatmap.png"),
   width = 8,
-  height = 7,
-  dpi = 300,
-  bg = "white"
+  height = 7
 )
 
 cat("[00] QC plots completed\n")

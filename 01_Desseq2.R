@@ -10,6 +10,7 @@
 ###
 ### Output:
 ###   - output/{project}/exprSet_vst.Rdata      (VST-normalized expression matrix)
+###   - output/{project}/deseq2_pca.png/.pdf    (PCA of VST expression)
 ###   - output/{project}/DEseq2_final_diffRes.Rdata (annotated DE results)
 ###   - output/{project}/DEseq2_final_diffRes.csv   (annotated DE results)
 ### =============================================================================
@@ -60,7 +61,14 @@ nrow(dds)
 # =============================================================================
 
 vsd <- vst(dds, blind = FALSE)
-plotPCA(vsd, "group")
+p_deseq2_pca <- plotPCA(vsd, "group")
+print(p_deseq2_pca)
+save_ggplot_pair(
+  p_deseq2_pca,
+  file.path(base_dir, "deseq2_pca.png"),
+  width = 8,
+  height = 7
+)
 
 # Export VST-normalized expression matrix for downstream use (e.g., heatmaps)
 exprSet_vst <- as.data.frame(assay(vsd))

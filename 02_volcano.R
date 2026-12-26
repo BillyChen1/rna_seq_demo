@@ -8,7 +8,7 @@
 ###   - output/{project}/DEseq2_final_diffRes.Rdata  (from step 01)
 ###
 ### Output:
-###   - Volcano plots saved as PNG files in output/{project}/
+###   - Volcano plots saved as PNG and vector PDF files in output/{project}/
 ### =============================================================================
 
 rm(list = ls())
@@ -29,16 +29,15 @@ pvalue_cutoff   <- config$thresholds$pvalue
 volcano_xlim    <- config$plotting$volcano_xlim
 volcano_ylim    <- config$plotting$volcano_ylim
 
-# Display each plot and save it as a high-resolution PNG
-save_volcano_png <- function(plot, filename, width = 8, height = 8, dpi = 300) {
+# Display each plot and save matching high-resolution PNG and vector PDF files
+save_volcano_plot <- function(plot, filename, width = 8, height = 8, dpi = 300) {
   print(plot)
-  ggplot2::ggsave(
-    filename = file.path(base_dir, filename),
+  save_ggplot_pair(
     plot = plot,
+    filename = file.path(base_dir, filename),
     width = width,
     height = height,
-    dpi = dpi,
-    bg = "white"
+    dpi = dpi
   )
 }
 
@@ -72,7 +71,7 @@ p_volcano_basic <- ggplot(data = data,
                                   "DOWN" = "#1212dd")) +
   theme(legend.position = "none")
 
-save_volcano_png(p_volcano_basic, "volcano_basic.png")
+save_volcano_plot(p_volcano_basic, "volcano_basic.png")
 
 # graph2ppt(file = file.path(base_dir, "figure.pdf"), append = TRUE,
 #           height = 8, width = 8)
@@ -110,7 +109,7 @@ p_volcano_enhanced <- ggplot(data = data,
     alpha = 0.8
   )
 
-save_volcano_png(p_volcano_enhanced, "volcano_enhanced.png")
+save_volcano_plot(p_volcano_enhanced, "volcano_enhanced.png")
 
 # graph2ppt(file = file.path(base_dir, "figure.pdf"), append = TRUE)
 
@@ -146,6 +145,6 @@ p_volcano_md <- ggplot(data = data,
     alpha = 0.8
   )
 
-save_volcano_png(p_volcano_md, "volcano_md.png")
+save_volcano_plot(p_volcano_md, "volcano_md.png")
 
 cat("[02] Volcano plots completed\n")

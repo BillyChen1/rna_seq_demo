@@ -10,7 +10,7 @@
 ### Output:
 ###   - output/{project}/kegg_up.csv, kegg_down.csv
 ###   - output/{project}/go_up.csv, go_down.csv
-###   - Enrichment bar/dot plots saved as PNG files in output/{project}/
+###   - Enrichment bar/dot plots saved as PNG and vector PDF files in output/{project}/
 ### =============================================================================
 
 rm(list = ls())
@@ -31,16 +31,15 @@ pvalue_cutoff <- config$thresholds$pvalue
 orgdb         <- config$species$orgdb
 kegg_org      <- config$species$kegg_organism
 
-# Display each enrichment plot and save it as a high-resolution PNG
-save_enrichment_png <- function(plot, filename, width = 10, height = 7, dpi = 300) {
+# Display each enrichment plot and save matching high-resolution PNG and vector PDF
+save_enrichment_plot <- function(plot, filename, width = 10, height = 7, dpi = 300) {
   print(plot)
-  ggplot2::ggsave(
-    filename = file.path(base_dir, filename),
+  save_ggplot_pair(
     plot = plot,
+    filename = file.path(base_dir, filename),
     width = width,
     height = height,
-    dpi = dpi,
-    bg = "white"
+    dpi = dpi
   )
 }
 
@@ -177,22 +176,22 @@ n_cats <- config$plotting$show_categories
 
 # KEGG bar and dot plots
 p_kegg_up_bar <- barplot(EGG_UP, showCategory = n_cats)
-save_enrichment_png(p_kegg_up_bar, "kegg_up.png")
+save_enrichment_plot(p_kegg_up_bar, "kegg_up.png")
 p_kegg_up_dot <- dotplot(EGG_UP, showCategory = n_cats)
-save_enrichment_png(p_kegg_up_dot, "kegg_up_dot.png")
+save_enrichment_plot(p_kegg_up_dot, "kegg_up_dot.png")
 p_kegg_down_bar <- barplot(EGG_DOWN, showCategory = n_cats)
-save_enrichment_png(p_kegg_down_bar, "kegg_down.png")
+save_enrichment_plot(p_kegg_down_bar, "kegg_down.png")
 p_kegg_down_dot <- dotplot(EGG_DOWN, showCategory = n_cats)
-save_enrichment_png(p_kegg_down_dot, "kegg_down_dot.png")
+save_enrichment_plot(p_kegg_down_dot, "kegg_down_dot.png")
 
 # GO bar and dot plots
 p_go_up_bar <- barplot(GO_UP, showCategory = n_cats)
-save_enrichment_png(p_go_up_bar, "go_up.png")
+save_enrichment_plot(p_go_up_bar, "go_up.png")
 p_go_up_dot <- dotplot(GO_UP, showCategory = n_cats)
-save_enrichment_png(p_go_up_dot, "go_up_dot.png")
+save_enrichment_plot(p_go_up_dot, "go_up_dot.png")
 p_go_down_bar <- barplot(GO_DOWN, showCategory = n_cats)
-save_enrichment_png(p_go_down_bar, "go_down.png")
+save_enrichment_plot(p_go_down_bar, "go_down.png")
 p_go_down_dot <- dotplot(GO_DOWN, showCategory = n_cats)
-save_enrichment_png(p_go_down_dot, "go_down_dot.png")
+save_enrichment_plot(p_go_down_dot, "go_down_dot.png")
 
 cat("[04] Enrichment analysis completed\n")

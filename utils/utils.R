@@ -188,3 +188,112 @@ get_direction_genes <- function(diff_res, log2FC_cutoff, pvalue, direction) {
   filter_diff_genes(diff_res, log2FC_cutoff, pvalue, direction) %>%
     dplyr::filter(symbol != "", !is.na(symbol))
 }
+
+
+# =============================================================================
+# Shared figure output helpers
+# =============================================================================
+
+#' Derive matching PNG and PDF paths from one output filename
+#'
+#' @param filename Output filename ending in .png or .pdf (optionally with a
+#'   directory component).
+#' @return Named character vector with entries "png" and "pdf".
+plot_output_paths <- function(filename) {
+  if (!grepl("\\.(png|pdf)$", filename, ignore.case = TRUE)) {
+    stop("Figure filename must end in .png or .pdf.", call. = FALSE)
+  }
+  stem <- sub("\\.(png|pdf)$", "", filename, ignore.case = TRUE)
+  c(
+    png = paste0(stem, ".png"),
+    pdf = paste0(stem, ".pdf")
+  )
+}
+
+
+#' Save a ggplot or grid grob as both high-resolution PNG and vector PDF
+#'
+#' @param plot A ggplot, patchwork, gtable, or other object accepted by
+#'   ggplot2::ggsave().
+#' @param filename Output filename; matching PNG and PDF files are written.
+#' @param width,height Figure dimensions in inches.
+#' @param dpi Resolution used for PNG output.
+#' @return Invisibly returns the named PNG/PDF paths.
+save_ggplot_pair <- function(plot, filename, width = 8, height = 6, dpi = 300) {
+  paths <- plot_output_paths(filename)
+  pdf_device <- if (capabilities("cairo")) {
+    grDevices::cairo_pdf
+  } else {
+    grDevices::pdf
+  }
+
+  ggplot2::ggsave(
+    filename = paths[["png"]],
+    plot = plot,
+    width = width,
+    height = height,
+    dpi = dpi,
+    bg = "white"
+  )
+  ggplot2::ggsave(
+    filename = paths[["pdf"]],
+    plot = plot,
+    width = width,
+    height = height,
+    bg = "white",
+    device = pdf_device
+  )
+
+  invisible(paths)
+}
+
+
+#' Save a base-graphics drawing function as both PNG and vector PDF
+#'
+#' @param draw_fun A zero-argument function that draws on the active device.
+#' @param filename Output filename; matching PNG and PDF files are written.
+#' @param width,height Figure dimensions in inches.
+#' @param dpi Resolution used for PNG output.
+#' @return Invisibly returns the named PNG/PDF paths.
+save_base_plot_pair <- function(draw_fun, filename, width = 8, height = 6,
+                                dpi = 300) {
+  paths <- plot_output_paths(filename)
+
+  grDevices::png(
+    filename = paths[["png"]],
+    width = width,
+    height = height,
+    units = "in",
+    res = dpi,
+    bg = "white"
+  )
+  tryCatch(
+    draw_fun(),
+    finally = grDevices::dev.off()
+  )
+
+  if (capabilities("cairo")) {
+    grDevices::cairo_pdf(
+      filename = paths[["pdf"]],
+      width = width,
+      height = height,
+      family = "sans",
+      bg = "white"
+    )
+  } else {
+    grDevices::pdf(
+      file = paths[["pdf"]],
+      width = width,
+      height = height,
+      family = "Helvetica",
+      bg = "white",
+      useDingbats = FALSE
+    )
+  }
+  tryCatch(
+    draw_fun(),
+    finally = grDevices::dev.off()
+  )
+
+  invisible(paths)
+}
