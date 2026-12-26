@@ -8,7 +8,7 @@
 ###   - output/{project}/DEseq2_final_diffRes.Rdata  (from step 01)
 ###
 ### Output:
-###   - Volcano plots appended to output/{project}/figure.pdf
+###   - Volcano plots saved as PNG files in output/{project}/
 ### =============================================================================
 
 rm(list = ls())
@@ -29,6 +29,19 @@ pvalue_cutoff   <- config$thresholds$pvalue
 volcano_xlim    <- config$plotting$volcano_xlim
 volcano_ylim    <- config$plotting$volcano_ylim
 
+# Display each plot and save it as a high-resolution PNG
+save_volcano_png <- function(plot, filename, width = 8, height = 8, dpi = 300) {
+  print(plot)
+  ggplot2::ggsave(
+    filename = file.path(base_dir, filename),
+    plot = plot,
+    width = width,
+    height = height,
+    dpi = dpi,
+    bg = "white"
+  )
+}
+
 # Load differential expression results
 check_files_exist(file.path(base_dir, "DEseq2_final_diffRes.Rdata"))
 load(file.path(base_dir, "DEseq2_final_diffRes.Rdata"))
@@ -46,7 +59,7 @@ data$significance <- classify_significance(data, log2FC_cutoff, pvalue_cutoff)
 # 2. Basic volcano plot (log2FC vs -log10(pvalue))
 # =============================================================================
 
-ggplot(data = data,
+p_volcano_basic <- ggplot(data = data,
        aes(x = log2FoldChange, y = -log10(pvalue), color = significance)) +
   geom_point(alpha = 0.8, size = 1) +
   theme_classic() +
@@ -59,6 +72,8 @@ ggplot(data = data,
                                   "DOWN" = "#1212dd")) +
   theme(legend.position = "none")
 
+save_volcano_png(p_volcano_basic, "volcano_basic.png")
+
 # graph2ppt(file = file.path(base_dir, "figure.pdf"), append = TRUE,
 #           height = 8, width = 8)
 
@@ -68,7 +83,7 @@ ggplot(data = data,
 
 logFCcolor <- 3  # Label genes with |log2FC| >= 3 and pvalue < 0.05
 
-ggplot(data = data,
+p_volcano_enhanced <- ggplot(data = data,
        aes(x = log2FoldChange, y = -log10(pvalue), color = significance)) +
   geom_point(alpha = 0.8, size = 1.2) +
   scale_color_manual(values = c("UP" = "red",
@@ -95,13 +110,15 @@ ggplot(data = data,
     alpha = 0.8
   )
 
+save_volcano_png(p_volcano_enhanced, "volcano_enhanced.png")
+
 # graph2ppt(file = file.path(base_dir, "figure.pdf"), append = TRUE)
 
 # =============================================================================
 # 4. Mean expression vs log2FC plot (MD plot style)
 # =============================================================================
 
-ggplot(data = data,
+p_volcano_md <- ggplot(data = data,
        aes(x = log2(baseMean), y = log2FoldChange, color = significance)) +
   geom_point(alpha = 0.8, size = 1.2) +
   scale_color_manual(values = c("UP" = "darkred",
@@ -128,5 +145,7 @@ ggplot(data = data,
     col = "black",
     alpha = 0.8
   )
+
+save_volcano_png(p_volcano_md, "volcano_md.png")
 
 cat("[02] Volcano plots completed\n")

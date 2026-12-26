@@ -4,14 +4,14 @@
 # Change the 'project' field below to switch between projects.
 # All other paths and settings are derived from it.
 
-project: "Trpv1_pulpitis"   # <-- CHANGE THIS LINE ONLY to switch projects
+project: "pulpitis_vs_normal"   # <-- CHANGE THIS LINE ONLY to switch projects
 
 # -----------------------------------------------------------------------------
 # Paths (derived from project name, usually no need to change manually)
 # -----------------------------------------------------------------------------
 paths:
-  base_dir: "output/Trpv1_pulpitis/"
-  salmon_dir: "salmon_out/Trpv1_pulpitis"
+  base_dir: "output/pulpitis_vs_normal/"
+  salmon_dir: "salmon_out/pulpitis_vs_normal"
   tx2gene: "data/tx2gene_grcm39.csv"
 
 # -----------------------------------------------------------------------------
@@ -19,9 +19,9 @@ paths:
 # -----------------------------------------------------------------------------
 groups:
   control: "control"        # Internal label for control group
-  control_desc: "WT"        # Value in group_info.csv "desc" column for control
+  control_desc: "normal"        # Value in group_info.csv "desc" column for control
   treat: "treat"            # Internal label for treatment group
-  treat_desc: "CKO"         # Value in group_info.csv "desc" column for treatment
+  treat_desc: "pulpitis"         # Value in group_info.csv "desc" column for treatment
 
 # -----------------------------------------------------------------------------
 # Analysis thresholds

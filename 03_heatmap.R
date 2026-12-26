@@ -10,7 +10,7 @@
 ###   - output/{project}/counts.Rdata            (from step 00, for TPM heatmap)
 ###
 ### Output:
-###   - Heatmaps appended to output/{project}/figure.pdf
+###   - Heatmaps saved as PNG files in output/{project}/
 ### =============================================================================
 
 rm(list = ls())
@@ -30,6 +30,18 @@ config <- load_config()
 base_dir      <- config$paths$base_dir
 log2FC_cutoff <- log(config$thresholds$log2FC, 2)  # log2(1.5) ≈ 0.585
 pvalue_cutoff <- config$thresholds$pvalue
+
+# Save a pheatmap object as a high-resolution PNG
+save_heatmap_png <- function(plot, filename, width = 8, height = 8, dpi = 300) {
+  ggplot2::ggsave(
+    filename = file.path(base_dir, filename),
+    plot = plot$gtable,
+    width = width,
+    height = height,
+    dpi = dpi,
+    bg = "white"
+  )
+}
 
 # =============================================================================
 # 1. Load expression and differential results
@@ -68,7 +80,7 @@ heatdata <- experSet_heatmap[very_diff_genes$gene_id, , drop = FALSE]
 # 4. Heatmap of all significant genes (scaled by row)
 # =============================================================================
 
-pheatmap(
+p_heatmap_significant <- pheatmap(
   heatdata,
   cluster_rows = TRUE,
   cluster_cols = TRUE,
@@ -79,6 +91,7 @@ pheatmap(
   color = heatmap_colors(50),
   fontsize = 10
 )
+save_heatmap_png(p_heatmap_significant, "heatmap_significant.png")
 
 # =============================================================================
 # 5. Top 50 up- and down-regulated genes (sorted by padj)
@@ -100,7 +113,7 @@ top_n <- config$plotting$top_genes_heatmap
 filterd_gene_ids <- c(head(gene_ids_up, top_n), head(gene_ids_down, top_n))
 top50_heatdata   <- experSet_heatmap[filterd_gene_ids, , drop = FALSE]
 
-pheatmap(
+p_heatmap_top50 <- pheatmap(
   top50_heatdata,
   border = FALSE,
   cluster_rows = TRUE,
@@ -112,6 +125,7 @@ pheatmap(
   color = heatmap_colors(50),
   fontsize = 10
 )
+save_heatmap_png(p_heatmap_top50, "heatmap_top50.png")
 
 # graph2ppt(file = file.path(base_dir, "figure.pdf"), append = TRUE)
 
@@ -125,7 +139,7 @@ rownames(dat) <- strip_gene_version(rownames(dat))
 cg <- na.omit(match(filterd_gene_ids, rownames(dat)))
 n <- t(scale(t(dat[cg, ])))
 
-pheatmap(
+p_heatmap_tpm <- pheatmap(
   n,
   show_colnames = TRUE,
   show_rownames = FALSE,
@@ -133,5 +147,6 @@ pheatmap(
   color = heatmap_colors(50),
   border = FALSE
 )
+save_heatmap_png(p_heatmap_tpm, "heatmap_top50_tpm.png")
 
 cat("[03] Heatmaps completed\n")

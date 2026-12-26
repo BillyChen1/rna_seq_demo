@@ -12,6 +12,7 @@
 ### Output:
 ###   - output/{project}/counts.Rdata         (counts, counts_filter, tpm,
 ###                                             tpm_filter, metadata, group_list, txi)
+###   - QC plots saved as PNG files in output/{project}/
 ### =============================================================================
 
 rm(list = ls())
@@ -129,24 +130,43 @@ source("utils/utils.R")
 config <- load_config()
 base_dir <- config$paths$base_dir
 
+# Save and display a base-graphics plot as a high-resolution PNG
+save_base_png <- function(draw_fun, filename, width, height, dpi = 300) {
+  grDevices::png(
+    filename = file.path(base_dir, filename),
+    width = width,
+    height = height,
+    units = "in",
+    res = dpi,
+    bg = "white"
+  )
+  draw_fun()
+  invisible(grDevices::dev.off())
+  draw_fun()
+  invisible(NULL)
+}
+
 load(file.path(base_dir, "counts.Rdata"))
 
 # Log-transform for downstream QC
 dat <- log2(tpm_filter + 1)
 
 # Boxplot of log2(TPM+1) per sample
-boxplot(dat,
-        col = "red",
-        ylab = "log2(TPM+1)",
-        main = "Sample expression distribution",
-        outline = FALSE,
-        notch = FALSE)
+draw_qc_boxplot <- function() {
+  boxplot(dat,
+          col = "red",
+          ylab = "log2(TPM+1)",
+          main = "Sample expression distribution",
+          outline = FALSE,
+          notch = FALSE)
+}
+save_base_png(draw_qc_boxplot, "qc_boxplot.png", width = 8, height = 6)
 
 # Sample-to-sample distance heatmap
 sampleDists <- dist(t(dat))
 sampleDistMatrix <- as.matrix(sampleDists)
 colors <- colorRampPalette(rev(brewer.pal(9, "Blues")))(255)
-pheatmap::pheatmap(
+p_sample_distance <- pheatmap::pheatmap(
   sampleDistMatrix,
   fontsize = 7,
   clustering_distance_rows = sampleDists,
@@ -154,13 +174,23 @@ pheatmap::pheatmap(
   angle_col = 45,
   color = colors
 )
+ggplot2::ggsave(
+  filename = file.path(base_dir, "qc_sample_distance_heatmap.png"),
+  plot = p_sample_distance$gtable,
+  width = 8,
+  height = 7,
+  dpi = 300,
+  bg = "white"
+)
 
 # Hierarchical clustering dendrogram
-plot(hclust(sampleDists), main = "Sample clustering")
+hc <- hclust(sampleDists)
+draw_qc_hclust <- function() plot(hc, main = "Sample clustering")
+save_base_png(draw_qc_hclust, "qc_hclust.png", width = 8, height = 6)
 
 # PCA visualization
 dat.pca <- PCA(t(dat), graph = FALSE)
-fviz_pca_ind(
+p_pca <- fviz_pca_ind(
   dat.pca,
   title = "Principal Component Analysis",
   legend.title = "Groups",
@@ -171,13 +201,22 @@ fviz_pca_ind(
   axes.linetype = NA,
   mean.point = FALSE
 ) + coord_fixed(ratio = 1)
+print(p_pca)
+ggplot2::ggsave(
+  filename = file.path(base_dir, "qc_pca.png"),
+  plot = p_pca,
+  width = 8,
+  height = 7,
+  dpi = 300,
+  bg = "white"
+)
 
 # Heatmap of top 500 most variable genes
 cg <- names(tail(sort(apply(dat, 1, sd)), 500))
 n <- t(scale(t(dat[cg, ])))
 ac <- data.frame(group = group_list)
 rownames(ac) <- colnames(n)
-pheatmap(
+p_top500 <- pheatmap(
   n,
   show_colnames = TRUE,
   show_rownames = FALSE,
@@ -185,17 +224,33 @@ pheatmap(
   color = heatmap_colors(50),
   border = FALSE
 )
+ggplot2::ggsave(
+  filename = file.path(base_dir, "qc_top500_heatmap.png"),
+  plot = p_top500$gtable,
+  width = 8,
+  height = 8,
+  dpi = 300,
+  bg = "white"
+)
 
 # Correlation heatmap of top 500 most variable genes
 dat_500 <- dat[names(sort(apply(dat, 1, mad), decreasing = TRUE)[1:500]), ]
 M <- cor(dat_500)
 gl_df <- data.frame(row.names = metadata$sample, group_list = metadata$group)
-pheatmap::pheatmap(
+p_correlation <- pheatmap::pheatmap(
   M,
   show_rownames = TRUE,
   angle_col = 45,
   fontsize = 7,
   annotation_col = gl_df
+)
+ggplot2::ggsave(
+  filename = file.path(base_dir, "qc_correlation_heatmap.png"),
+  plot = p_correlation$gtable,
+  width = 8,
+  height = 7,
+  dpi = 300,
+  bg = "white"
 )
 
 cat("[00] QC plots completed\n")

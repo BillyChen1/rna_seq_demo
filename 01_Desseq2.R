@@ -11,6 +11,7 @@
 ### Output:
 ###   - output/{project}/exprSet_vst.Rdata      (VST-normalized expression matrix)
 ###   - output/{project}/DEseq2_final_diffRes.Rdata (annotated DE results)
+###   - output/{project}/DEseq2_final_diffRes.csv   (annotated DE results)
 ### =============================================================================
 
 rm(list = ls())
@@ -117,3 +118,10 @@ diff_res <- na.omit(diff_res)
 
 save(diff_res, file = file.path(base_dir, "DEseq2_final_diffRes.Rdata"))
 cat("[01] DEseq2_final_diffRes.Rdata saved (", nrow(diff_res), "genes)\n")
+
+write.csv(
+  diff_res,
+  file = file.path(base_dir, "DEseq2_final_diffRes.csv"),
+  row.names = FALSE
+)
+cat("[01] DEseq2_final_diffRes.csv saved (", nrow(diff_res), "genes)\n")
