@@ -21,19 +21,21 @@ bulk_rna_seq/
   04_enrich.R              上/下调基因的 KEGG、GO 富集
   05_gsea.R                preranked GSEA
   input/
-    samples.csv            样本与分组表
+    samples.csv            本机样本与分组表（Git 忽略）
     samples.example.csv    最小样本表格式示例
-    quant/<sample>/quant.sf
+    quant/.gitkeep         Git 仅跟踪该占位文件
     tx2gene.csv            转录本到基因映射（纳入 Git）
+    tx2gene_grch38.csv     人类 GRCh38 转录本映射（纳入 Git）
   library/                 可选的模块专用 R 包库
   runs/                    运行输出；首次默认生成 runs/default/
   tests/check.R            离线接口与调度测试
 ```
 
-模块内包含 Salmon 定量、转录本映射和默认配置。Git 管理 `input/samples.csv`、
-`input/samples.example.csv` 和 `input/tx2gene.csv`，忽略 `input/quant/`、
-`library/` 和 `runs/`。迁移到其他机器时仍需另行提供定量文件，或修改配置
-指向所需位置。
+模块内包含 Salmon 定量、转录本映射和默认配置。`input/` 下仅 Git 管理
+`samples.example.csv`、`tx2gene.csv`、`tx2gene_grch38.csv` 和
+`quant/.gitkeep`；实际样本表（如 `samples.csv`、`samples.human.csv`）及
+定量文件均被忽略。`library/` 和 `runs/` 也被忽略。迁移到其他机器时需另行
+提供本地样本表、定量文件，或修改配置指向所需位置。
 
 ## 先做只读检查
 
@@ -75,9 +77,9 @@ $r = 'D:\APP_lab\R-4.5.0\bin\Rscript.exe'
 | `gsea` | 排序字段、重复 Entrez 合并方法、基因集来源及 GSEA 参数 |
 | `plotting` | 热图色阶数量、候选基因数、富集图条目数和火山图坐标范围 |
 
-`input/samples.example.csv` 给出最小可复制模板；复制为新的样本表后替换
-`sample` 和 `group`，使两个 `group` 值分别匹配配置中的 `control_desc` 与
-`treat_desc`。
+`input/samples.example.csv` 给出最小可复制模板；复制为本地样本表（例如
+`input/samples.csv`）后替换 `sample` 和 `group`，使两个 `group` 值分别匹配
+配置中的 `control_desc` 与 `treat_desc`。本地样本表不会被 Git 跟踪。
 
 样本表每个样本一行，样本 ID 必须唯一；只读取 `group` 等于
 `control_desc` 或 `treat_desc` 的行，并保持表中行序。默认 `file` 为空时读取

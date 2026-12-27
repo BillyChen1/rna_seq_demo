@@ -23,10 +23,12 @@ mfuzz/
   03_figures.R
   04_enrich.R
   input/
-    samples.csv
+    samples.csv          本机样本表（Git 忽略）
     samples.example.csv
     tx2gene.csv
+    tx2gene_grch38.csv
     quant/
+      .gitkeep
       Hnormal-1/quant.sf
       Hnormal-2/quant.sf
       ...
@@ -35,14 +37,15 @@ mfuzz/
   tests/check.R         离线接口测试
 ```
 
-Git 管理 `input/samples.csv`、`input/samples.example.csv` 和
-`input/tx2gene.csv`，忽略本机定量目录 `input/quant/`、`library/` 和 `runs/`。
-仅复制 Git 管理的文件时，需另行提供定量文件并安装 R 包。本模块不依赖项目
-根目录中的旧流程目录。
+`input/` 下仅 Git 管理 `samples.example.csv`、`tx2gene.csv`、
+`tx2gene_grch38.csv` 和 `quant/.gitkeep`。实际样本表（如 `samples.csv`、
+`samples.human.csv`）与所有定量文件均被忽略；`library/` 和 `runs/` 也被
+忽略。仅复制 Git 管理的文件时，需另行提供本地样本表、定量文件并安装 R 包。
+本模块不依赖项目根目录中的旧流程目录。
 
 ## 更换数据
 
-1. 修改 [input/samples.csv](input/samples.csv)。每个样本一行，必需列为 `sample,group`。样本 ID 唯一，组名精确匹配 `stages`。名称使用英文字母或数字开头，可包含点、下划线、短横线，组名避开 `_vs_`。当前每组至少 2 个独立样本。各比较按样本表中的行序取样。
+1. 将 [input/samples.example.csv](input/samples.example.csv) 复制为本地样本表（例如 `input/samples.csv`），每个样本一行，必需列为 `sample,group`。样本 ID 唯一，组名精确匹配 `stages`。名称使用英文字母或数字开头，可包含点、下划线、短横线，组名避开 `_vs_`。当前每组至少 2 个独立样本。各比较按样本表中的行序取样。实际样本表由 Git 忽略。
 2. 将各样本的 `quant.sf` 放入 `input/quant/<sample>/`。保留 Salmon 原始制表符格式和五列 Name、Length、EffectiveLength、TPM、NumReads。所有样本使用同一参考转录本。
 3. 放入 `input/tx2gene.csv`，第一行为表头，前两列依次为转录本 ID 和基因 ID。每个转录本一行，保留参考注释的版本号。当前使用小鼠 GRCm39，转录本如 `ENSMUST00000193812.2`，基因如 `ENSMUSG00000102693.2`。
 4. 在配置中修改组名、物种、标题和结果目录，运行 `--check` 核对比较方向。

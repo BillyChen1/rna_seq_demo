@@ -3,5 +3,10 @@
 !/library/.gitkeep
 /runs/*
 !/runs/.gitkeep
+/input/*
+!/input/samples.example.csv
+!/input/tx2gene.csv
+!/input/tx2gene_grch38.csv
+!/input/quant/
 /input/quant/*
 !/input/quant/.gitkeep
