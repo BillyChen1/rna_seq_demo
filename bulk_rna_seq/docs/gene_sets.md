@@ -1,7 +1,7 @@
 # GSEA 基因集输入说明
 
 `05_gsea.R` 使用 Entrez ID 作为统一命名空间，默认从本机小鼠注释包
-`org.Mm.eg.db` 构建 GO 基因集。基因集来源在 `config/config.yml` 的
+`org.Mm.eg.db` 构建 GO 基因集。基因集来源在模块根目录 `config.yml` 的
 `gsea.gene_sets` 中切换。
 
 ## 1. 本机 GO 注释（默认）
@@ -11,8 +11,8 @@
 - `ontology` 可选 `BP`、`MF` 或 `CC`。
 - `term_ids: []` 表示分析该本体下的全部 GO term。
 - 只分析一条 GO 通路时，填写标准 GO ID，例如 `term_ids: ["GO:0006954"]`。
-- GO ID 可以从当前项目生成的 `output/{project}/go_up.csv` 或
-  `output/{project}/go_down.csv` 的 `ID` 列获取，并用同一行的
+- GO ID 可以从当前运行目录的 `enrich/go_up.csv` 或
+  `enrich/go_down.csv` 的 `ID` 列获取，并用同一行的
   `Description`、`ONTOLOGY` 核对名称和本体。
 
 该入口通过 `org.Mm.eg.db` 的 `GOALL` 和 `ONTOLOGYALL` 注释，将 GO term
@@ -22,8 +22,8 @@ OrgDb。
 
 ## 2. 自定义 GMT
 
-设置 `source: "gmt"` 并在 `gsea.gene_sets.gmt.file` 中填写文件路径。GMT
-每行是一条基因集，列为：
+设置 `source: "gmt"` 并在 `gsea.gene_sets.gmt.file` 中填写文件路径（相对
+`config.yml` 所在目录解析）。GMT 每行是一条基因集，列为：
 
 1. 基因集 ID；
 2. 描述（可为空）；

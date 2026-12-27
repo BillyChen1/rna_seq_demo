@@ -34,7 +34,7 @@ mfuzz/
   tests/check.R         离线接口测试
 ```
 
-**迁移时请连同 input 一起复制。** Git 忽略了本机定量目录、映射表、library、runs 和历史 results。仅复制 Git 管理的文件时，需另行提供定量和映射表，并安装 R 包。旧项目的 `output/`、`salmon_out/` 和 `data/` 仍供原工作流使用。
+**迁移时请连同 input 一起复制。** Git 忽略了本机定量目录、映射表、library 和 runs。仅复制 Git 管理的文件时，需另行提供定量和映射表，并安装 R 包。本模块不依赖项目根目录中的旧流程目录。
 
 ## 更换数据
 
@@ -90,7 +90,7 @@ Hnormal-2,normal,other/Hnormal-2_quant/quant.sf
 | `--plots-only` | 输出目录内的 de_input.rds | 重新聚类，导出分簇表、两张韦恩图和热图 |
 | `--enrich-only` | 输出目录内的 mfuzz_genes.csv | 每簇的 GO、KEGG 表及图 |
 
-完整流程及差异分析要求输出目录为空或不存在。后两个模式可以接续上一步，检测到已有同阶段结果会停止。默认输出 `runs/default/` 与历史 `results/` 分开。重复分析或失败后重试时，请指定新的 `paths.output`。复用缓存时只需把所需的输入文件复制到新输出目录。
+完整流程及差异分析要求输出目录为空或不存在。后两个模式可以接续上一步，检测到已有同阶段结果会停止。默认输出为 `runs/default/`。重复分析或失败后重试时，请指定新的 `paths.output`。复用缓存时只需把所需的输入文件复制到新输出目录。
 
 - 变更定量、映射、分组、差异阈值或注释库时应从差异分析重新开始。旧版 RDS 仅能核对比较名和部分阈值，使用前需自行确认原始数据来源。
 - 仅改变聚类或热图时，可复制 `de_input.rds`，依次执行绘图和富集。仅改变富集参数时可复制 `mfuzz_genes.csv`，要求包含唯一 gene_id、可映射的 symbol 和正整数 cluster。
@@ -146,4 +146,4 @@ capabilities(c("tcltk", "cairo", "png"))
 | enrich_session.txt | 单独运行 `--enrich-only` 时记录的 R 和软件包版本 |
 | summary.csv、contrast_summary.csv、session_info.txt | 计数、阈值、模型参数、复现核对与 R 版本 |
 
-历史结果位于原项目的 `mfuzz/results/`，共有 2,301 个基因，按簇分别为 607、412、728 和 554。三次比较均达到筛选标准的有 16 个基因。将原始 P 改为 padj 后的并集为 670 个。参考图来自另一批样本，具体基因数与簇形状应以本项目数据为准。
+旧分析结果已清理，`runs/` 初始为空。重新运行后，基因总数、并集和簇形状应以当次输出为准。

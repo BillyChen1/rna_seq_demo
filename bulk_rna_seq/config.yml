@@ -1,0 +1,78 @@
+# =============================================================================
+# Bulk RNA-seq analysis configuration
+# =============================================================================
+# 相对路径均以本配置文件所在目录为准。默认比较是 caries 相对 normal。
+# 切换比较时，请同时修改 paths.output 和 groups 的两个 *_desc 字段。
+
+project: "caries_vs_normal"
+
+paths:
+  samples: "input/samples.csv"
+  quant_dir: "input/quant"
+  tx2gene: "input/tx2gene.csv"
+  output: "runs/default"
+
+# sample,group 表中的分组名称。control_desc 为对照组，treat_desc 为处理组；
+# DESeq2 结果方向为 treat_desc 相对 control_desc。
+groups:
+  control: "control"
+  control_desc: "normal"
+  treat: "treat"
+  treat_desc: "caries"
+
+# 差异基因筛选与低表达过滤
+thresholds:
+  log2FC: 1.5               # 原始倍数阈值，代码内部取 log2
+  pvalue: 0.05              # 显著性阈值
+  low_expression: 1         # QC 过滤：计数高于此值
+  min_replicates: 2         # QC 过滤：至少多少样本高于 low_expression
+
+species:
+  orgdb: "org.Mm.eg.db"     # 需支持 ENSEMBL、SYMBOL、ENTREZID
+  kegg_organism: "mmu"
+
+# 富集分析。GO 的默认 q 阈值与 clusterProfiler::enrichGO 的默认值一致。
+enrichment:
+  go_pvalue: 1.0
+  go_qvalue: 0.2
+  kegg_pvalue: 1.0
+  kegg_qvalue: 1.0
+  proxy_retry: "http://127.0.0.1:7897"  # KEGG 连接失败时重试；null 可关闭
+
+# Step 05 preranked GSEA
+gsea:
+  ranking:
+    gene_id_column: "entrez"
+    stat_column: "stat"
+    duplicate_policy: "max_abs"       # max_abs、mean 或 median
+
+  gene_sets:
+    source: "go"                       # go、gmt 或 msigdbr
+    go:
+      ontology: "BP"                   # BP、MF 或 CC
+      term_ids: []                     # 空表示该 ontology 下全部 term
+    gmt:
+      file: ""                         # source=gmt 时填写，路径相对本配置目录
+    msigdbr:
+      db_species: "MM"
+      species: "Mus musculus"
+      collection: "H"
+      subcollection: ""
+
+  parameters:
+    min_size: 15
+    max_size: 500
+    gsea_param: 1
+    eps: 0
+    n_perm_simple: 1000
+    seed: 2026
+    padj_cutoff: 0.05
+    top_n: 12
+    enrichment_plots: 3
+
+plotting:
+  heatmap_n_colors: 50
+  top_genes_heatmap: 50
+  show_categories: 10
+  volcano_xlim: 10
+  volcano_ylim: 10

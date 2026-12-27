@@ -4,41 +4,27 @@
 ### Pipeline step 00: Read salmon quant files, build counts/TPM matrices,
 ###                     filter low-expression genes, perform QC visualization.
 ###
-### Input:
-###   - salmon_out/{project}/*_quant/quant.sf  (Salmon quantification files)
-###   - data/tx2gene_grcm39.csv               (transcript-to-gene mapping)
-###   - output/{project}/group_info.csv       (sample metadata)
+### Input (paths come from this module's config.yml):
+###   - paths.samples: sample,group table
+###   - paths.quant_dir/<sample>/quant.sf (or an explicit file column)
+###   - paths.tx2gene: transcript-to-gene mapping
 ###
 ### Output:
-###   - output/{project}/qc/counts.Rdata      (counts, counts_filter, tpm,
-###                                             tpm_filter, metadata, group_list, txi)
-###   - QC plots saved as PNG and vector PDF files in output/{project}/qc/
+###   - paths.output/qc/counts.Rdata
+###   - QC plots saved as PNG and vector PDF files under paths.output/qc/
 ### =============================================================================
 
 rm(list = ls())
 
-# Work from the project root so config and utility paths always resolve.
-local({
-  script_file <- sub(
-    "^--file=", "",
-    grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
-  )
-  if (length(script_file) == 0L) {
-    script_file <- tryCatch(
-      get("ofile", envir = parent.frame(), inherits = TRUE),
-      error = function(e) ""
-    )
-  }
-  if (length(script_file) == 1L && nzchar(script_file)) {
-    script_dir <- dirname(
-      normalizePath(script_file, winslash = "/", mustWork = TRUE)
-    )
-    project_root <- dirname(script_dir)
-    if (file.exists(file.path(project_root, "config", "config.yml"))) {
-      setwd(project_root)
-    }
-  }
+bulk_module_dir <- local({
+  sources <- unlist(lapply(sys.frames(), function(f) f$ofile), use.names = FALSE)
+  script <- if (length(sources)) tail(sources, 1L) else
+    sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
+  dirname(normalizePath(script, winslash = "/", mustWork = TRUE))
 })
+source(file.path(bulk_module_dir, "module.R"), encoding = "UTF-8")
+bulk_context <- init_module(bulk_module_dir, commandArgs(trailingOnly = TRUE))
+config <- bulk_context$config
 
 # Load required libraries
 library(tximport)
@@ -50,65 +36,34 @@ library(factoextra)
 library(pheatmap)
 library(export)
 
-# Load utility functions and project configuration
-source("utils/utils.R")
-config <- load_config()
-
-# Unpack config for convenience
-base_dir    <- config$paths$base_dir
-qc_dir      <- get_stage_output_dir(config, "qc")
-salmon_dir  <- config$paths$salmon_dir
-tx2gene_path <- config$paths$tx2gene
-control_lbl <- config$groups$control
-treat_lbl   <- config$groups$treat
-control_pat <- config$groups$control_desc   # "WT"
-treat_pat   <- config$groups$treat_desc      # "CKO"
+qc_dir <- get_stage_output_dir(config, "qc")
+plot_colors <- config$plotting$heatmap_n_colors
 
 # =============================================================================
 # 1. Read salmon quant files and build expression matrices
 # =============================================================================
 
-# tx2gene mapping from Gencode (https://www.gencodegenes.org/mouse/release_M36.html)
-check_files_exist(tx2gene_path)
-tx2gene <- read.csv(tx2gene_path)
-
-# Find all Salmon quant.sf files for this project
-files <- list.files(
-  path = salmon_dir,
-  pattern = "*quant.sf",
-  recursive = TRUE,
-  full.names = TRUE
-)
-check_files_exist(files)
+# Select samples and resolve quantification files from the module configuration.
+inputs <- read_samples(config)
+files <- inputs$files
+tx2gene <- read_tx_map(config$paths$tx2gene)
+metadata <- inputs$metadata
+group_list <- metadata$group
 
 # Import with tximport — rows are transcripts, columns are samples
+sample_names <- names(files)
 txi <- tximport(files, type = "salmon", tx2gene = tx2gene, ignoreAfterBar = TRUE)
-
-# Derive sample names from file paths: .../sample_quant/quant.sf
-sample_names <- sapply(strsplit(files, "/"), function(x) x[length(x) - 1])
-sample_names <- gsub("_quant", "", sample_names)
+stopifnot(identical(colnames(txi$counts), metadata$sample))
 
 # Build counts matrix (genes x samples)
 counts <- txi$counts
-colnames(counts) <- gsub("_quant", "", sample_names)
+colnames(counts) <- sample_names
 counts <- as.data.frame(apply(counts, 2, as.integer))
 rownames(counts) <- rownames(txi$counts)
 
 # Build TPM matrix
 tpm <- as.data.frame(txi$abundance)
 colnames(tpm) <- sample_names
-
-# =============================================================================
-# 2. Prepare metadata and group assignments
-# =============================================================================
-
-check_files_exist(file.path(base_dir, "group_info.csv"))
-group_info <- read.csv(file.path(base_dir, "group_info.csv"))
-
-# Parse group labels from the 'desc' column using control/treat patterns
-metadata <- parse_groups(group_info, control_pattern = control_pat, treat_pattern = treat_pat)
-group_list <- metadata$group
-# names(group_list) <- rownames(group_df)
 
 # =============================================================================
 # 3. Filter low-expression genes
@@ -134,27 +89,6 @@ cat("[00] counts.Rdata saved to", qc_dir, "\n")
 # =============================================================================
 # 5. Quality Control Visualizations
 # =============================================================================
-
-# Reload counts.Rdata in a fresh environment for QC (as original script did)
-rm(list = ls())
-
-# Reload required libraries (cleared by rm(list = ls()))
-library(tximport)
-library(dplyr)
-library(RColorBrewer)
-library(ggplot2)
-library(FactoMineR)
-library(factoextra)
-library(pheatmap)
-library(export)
-library(yaml)
-
-# Reload utils and config (cleared by rm(list = ls()))
-source("utils/utils.R")
-config <- load_config()
-qc_dir <- get_stage_output_dir(config, "qc")
-
-load(file.path(qc_dir, "counts.Rdata"))
 
 # Log-transform for downstream QC
 dat <- log2(tpm_filter + 1)
@@ -237,7 +171,7 @@ p_top500 <- pheatmap(
   show_colnames = TRUE,
   show_rownames = FALSE,
   annotation_col = ac,
-  color = heatmap_colors(50),
+  color = heatmap_colors(plot_colors),
   border = FALSE
 )
 save_ggplot_pair(

@@ -5,55 +5,43 @@
 ###                     enrichment analysis for up- and down-regulated genes.
 ###
 ### Input:
-###   - output/{project}/deseq2/DEseq2_final_diffRes.Rdata  (from step 01)
+###   - paths.output/deseq2/DEseq2_final_diffRes.Rdata  (from step 01)
 ###
 ### Output:
-###   - output/{project}/enrich/kegg_up.csv, kegg_down.csv
-###   - output/{project}/enrich/go_up.csv, go_down.csv
-###   - Enrichment bar/dot plots saved as PNG and vector PDF files in output/{project}/enrich/
+###   - paths.output/enrich/kegg_up.csv, kegg_down.csv
+###   - paths.output/enrich/go_up.csv, go_down.csv
+###   - Enrichment bar/dot plots saved as PNG and vector PDF files under paths.output/enrich/
 ### =============================================================================
 
 rm(list = ls())
 
-# Work from the project root so config and utility paths always resolve.
-local({
-  script_file <- sub(
-    "^--file=", "",
-    grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
-  )
-  if (length(script_file) == 0L) {
-    script_file <- tryCatch(
-      get("ofile", envir = parent.frame(), inherits = TRUE),
-      error = function(e) ""
-    )
-  }
-  if (length(script_file) == 1L && nzchar(script_file)) {
-    script_dir <- dirname(
-      normalizePath(script_file, winslash = "/", mustWork = TRUE)
-    )
-    project_root <- dirname(script_dir)
-    if (file.exists(file.path(project_root, "config", "config.yml"))) {
-      setwd(project_root)
-    }
-  }
+bulk_module_dir <- local({
+  sources <- unlist(lapply(sys.frames(), function(f) f$ofile), use.names = FALSE)
+  script <- if (length(sources)) tail(sources, 1L) else
+    sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
+  dirname(normalizePath(script, winslash = "/", mustWork = TRUE))
 })
+source(file.path(bulk_module_dir, "module.R"), encoding = "UTF-8")
+bulk_context <- init_module(bulk_module_dir, commandArgs(trailingOnly = TRUE))
+config <- bulk_context$config
 
 # Load required libraries
 library(clusterProfiler)
 library(dplyr)
-library(org.Mm.eg.db)
-
-# Load utility functions and project configuration
-source("utils/utils.R")
-config <- load_config()
+orgdb_name <- config$species$orgdb
+if (!requireNamespace(orgdb_name, quietly = TRUE)) {
+  stop("Organism annotation package is not installed: ", orgdb_name, call. = FALSE)
+}
+library(orgdb_name, character.only = TRUE)
+orgdb <- getExportedValue(orgdb_name, orgdb_name)
 
 # Unpack config
 deseq2_dir    <- get_stage_output_dir(config, "deseq2", create = FALSE)
 enrich_dir    <- get_stage_output_dir(config, "enrich")
 log2FC_cutoff <- log(config$thresholds$log2FC, 2)
 pvalue_cutoff <- config$thresholds$pvalue
-orgdb         <- config$species$orgdb
 kegg_org      <- config$species$kegg_organism
+enrichment_cfg <- config$enrichment
 
 # Display each enrichment plot and save matching high-resolution PNG and vector PDF
 save_enrichment_plot <- function(plot, filename, width = 10, height = 7, dpi = 300) {
@@ -83,7 +71,7 @@ diff_res <- na.omit(diff_res)
 #' @param org Organism KEGG code (e.g., "mmu" for mouse).
 #' @param org_db Annotation database object (e.g., org.Mm.eg.db).
 #' @return List with enrichResult object and readable data.frame.
-perform_KEGG_analysis <- function(diffgene, org, org_db) {
+perform_KEGG_analysis <- function(diffgene, org, org_db, pvalue_cutoff, qvalue_cutoff) {
   gene_names <- diffgene$symbol
 
   # Convert gene symbols to Entrez IDs
@@ -94,12 +82,12 @@ perform_KEGG_analysis <- function(diffgene, org, org_db) {
     OrgDb = org_db
   )
 
-  # KEGG enrichment with conservative thresholds (all results saved)
+  # KEGG enrichment; all terms passing the configured cutoffs are saved
   EGG <- enrichKEGG(
     gene = gene$ENTREZID,
     organism = org,
-    pvalueCutoff = 1.0,
-    qvalueCutoff = 1.0
+    pvalueCutoff = pvalue_cutoff,
+    qvalueCutoff = qvalue_cutoff
   )
 
   # Convert to readable format with gene symbols instead of Entrez IDs
@@ -118,7 +106,7 @@ perform_KEGG_analysis <- function(diffgene, org, org_db) {
 #' @param diffgene DataFrame with 'symbol' column containing gene symbols.
 #' @param org_db Annotation database object.
 #' @return List with enrichResult object and readable data.frame.
-perform_GO_analysis <- function(diffgene, org_db) {
+perform_GO_analysis <- function(diffgene, org_db, pvalue_cutoff, qvalue_cutoff) {
   gene_names <- diffgene$symbol
 
   # Convert gene symbols to Entrez IDs
@@ -135,7 +123,8 @@ perform_GO_analysis <- function(diffgene, org_db) {
     OrgDb = org_db,
     keyType = "ENTREZID",
     ont = "ALL",
-    pvalueCutoff = 1.0
+    pvalueCutoff = pvalue_cutoff,
+    qvalueCutoff = qvalue_cutoff
   )
 
   # Convert to readable format
@@ -154,17 +143,25 @@ diffgene_down <- get_direction_genes(diff_res, log2FC_cutoff, pvalue_cutoff, "do
 
 cat("[04] Up genes:", nrow(diffgene_up), "| Down genes:", nrow(diffgene_down), "\n")
 
-# Load annotation database
-# library(orgdb)
-
 # =============================================================================
 # KEGG Analysis
 # =============================================================================
-Sys.setenv(http_proxy  = "http://127.0.0.1:7897")
-Sys.setenv(https_proxy  = "http://127.0.0.1:7897")
+run_kegg <- function(diffgene) {
+  prior <- Sys.getenv(c("http_proxy", "https_proxy"), unset = NA_character_)
+  on.exit({
+    Sys.unsetenv(names(prior)[is.na(prior)])
+    if (any(!is.na(prior))) do.call(Sys.setenv, as.list(prior[!is.na(prior)]))
+  })
+  proxy <- enrichment_cfg$proxy_retry
+  if (!is.null(proxy)) Sys.setenv(http_proxy = proxy, https_proxy = proxy)
+  perform_KEGG_analysis(
+    diffgene, kegg_org, orgdb,
+    enrichment_cfg$kegg_pvalue, enrichment_cfg$kegg_qvalue
+  )
+}
 
-result_up_kegg   <- perform_KEGG_analysis(diffgene_up, kegg_org, orgdb)
-result_down_kegg <- perform_KEGG_analysis(diffgene_down, kegg_org, orgdb)
+result_up_kegg   <- run_kegg(diffgene_up)
+result_down_kegg <- run_kegg(diffgene_down)
 
 EGG_UP   <- result_up_kegg$EGG
 egg_df_UP   <- result_up_kegg$egg_df
@@ -175,8 +172,12 @@ egg_df_DOWN <- result_down_kegg$egg_df
 # GO Analysis
 # =============================================================================
 
-result_up_go   <- perform_GO_analysis(diffgene_up, orgdb)
-result_down_go <- perform_GO_analysis(diffgene_down, orgdb)
+result_up_go <- perform_GO_analysis(
+  diffgene_up, orgdb, enrichment_cfg$go_pvalue, enrichment_cfg$go_qvalue
+)
+result_down_go <- perform_GO_analysis(
+  diffgene_down, orgdb, enrichment_cfg$go_pvalue, enrichment_cfg$go_qvalue
+)
 
 GO_UP   <- result_up_go$GO
 go_df_UP   <- result_up_go$go_df

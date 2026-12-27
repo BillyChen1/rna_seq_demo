@@ -5,10 +5,11 @@
 ### =============================================================================
 ### Reads the ranked Entrez statistics and GSEA objects saved by 05_gsea.R.
 ###
-### Examples (run from the project root):
-###   Rscript bulk_rna_seq/plot_gsea_pathway.R --pathway GO:0002250
-###   Rscript bulk_rna_seq/plot_gsea_pathway.R --pathway "adaptive immune response"
-###   Rscript bulk_rna_seq/plot_gsea_pathway.R --pathway GO:0002250 --output figures/GO0002250.pdf
+### Examples (from the bulk_rna_seq directory):
+###   Rscript plot_gsea_pathway.R --pathway GO:0002250
+###   Rscript plot_gsea_pathway.R --pathway "adaptive immune response"
+###   Rscript plot_gsea_pathway.R --config other.yml --pathway GO:0002250
+###   Rscript plot_gsea_pathway.R --pathway GO:0002250 --output figures/GO0002250.pdf
 ###   (a matching GO0002250.png is written alongside the PDF)
 ###
 ### Use --help to see all options.
@@ -22,14 +23,16 @@ print_usage <- function() {
   cat(
     paste0(
       "Usage:\n",
-      "  Rscript bulk_rna_seq/plot_gsea_pathway.R --pathway <GO ID or pathway name> [options]\n\n",
+      "  Rscript plot_gsea_pathway.R --pathway <GO ID or pathway name> [options]\n\n",
       "Required:\n",
       "  --pathway <value>       Exact GO/pathway ID, exact description, or unique text fragment\n\n",
       "Options:\n",
+      "  --config <file.yml>     Configuration file; paths relative to this file\n",
+      "                          Default: config.yml beside this script\n",
       "  --gsea-rdata <file>     GSEA Rdata from 05_gsea.R\n",
-      "                          Default: output/{project}/gsea/gsea_results.Rdata\n",
+      "                          Default: paths.output/gsea/gsea_results.Rdata\n",
       "  --output <file.pdf>     Output PDF path; default PNG uses the same basename\n",
-      "                          Default: output/{project}/gsea/gsea_plot_<pathway>.pdf\n",
+      "                          Default: paths.output/gsea/gsea_plot_<pathway>.pdf\n",
       "  --output-png <file.png> Optional custom PNG path\n",
       "  --title <text>          Override the automatic figure title\n",
       "  --width <inches>        PDF width, default 7.5\n",
@@ -42,6 +45,7 @@ print_usage <- function() {
 
 parse_cli <- function(args) {
   opts <- list(
+    config = NULL,
     pathway = NULL,
     gsea_rdata = NULL,
     output = NULL,
@@ -92,28 +96,16 @@ parse_cli <- function(args) {
   opts
 }
 
-find_project_root <- function() {
+find_module_dir <- function() {
   file_arg <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
   if (length(file_arg) > 0) {
     script_path <- sub("^--file=", "", file_arg[[1]])
-    script_dir <- dirname(
-      normalizePath(script_path, winslash = "/", mustWork = TRUE)
-    )
   } else {
-    script_dir <- normalizePath(getwd(), winslash = "/", mustWork = TRUE)
+    sources <- unlist(lapply(sys.frames(), function(f) f$ofile), use.names = FALSE)
+    script_path <- if (length(sources)) tail(sources, 1L) else
+      file.path(getwd(), "plot_gsea_pathway.R")
   }
-
-  candidates <- unique(c(dirname(script_dir), script_dir))
-  for (candidate in candidates) {
-    if (file.exists(file.path(candidate, "config", "config.yml"))) {
-      return(normalizePath(candidate, winslash = "/", mustWork = TRUE))
-    }
-  }
-
-  stopf(
-    "Project configuration not found. Run this script from the project root ",
-    "or via Rscript bulk_rna_seq/plot_gsea_pathway.R."
-  )
+  dirname(normalizePath(script_path, winslash = "/", mustWork = TRUE))
 }
 
 clean_pathway_id <- function(x) {
@@ -573,15 +565,15 @@ main <- function() {
     stopf("Please provide --pathway.")
   }
 
-  project_root <- find_project_root()
-  config_path <- file.path(project_root, "config", "config.yml")
-  if (!file.exists(config_path)) {
-    stopf("Project configuration not found: ", config_path)
+  module_dir <- find_module_dir()
+  source(file.path(module_dir, "module.R"), local = TRUE, encoding = "UTF-8")
+  config_path <- if (is.null(opts$config)) {
+    file.path(module_dir, "config.yml")
+  } else {
+    opts$config
   }
-  config <- yaml::read_yaml(config_path)
-  project <- config$project
-  project_dir <- file.path(project_root, "output", project)
-  gsea_dir <- file.path(project_dir, "gsea")
+  config <- read_config(config_path)
+  gsea_dir <- get_stage_output_dir(config, "gsea", create = FALSE)
 
   gsea_rdata <- if (is.null(opts$gsea_rdata)) {
     file.path(gsea_dir, "gsea_results.Rdata")

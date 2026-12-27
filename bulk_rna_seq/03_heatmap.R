@@ -5,38 +5,25 @@
 ###                     of differentially expressed genes.
 ###
 ### Input:
-###   - output/{project}/deseq2/exprSet_vst.Rdata       (from step 01)
-###   - output/{project}/deseq2/DEseq2_final_diffRes.Rdata (from step 01)
-###   - output/{project}/qc/counts.Rdata                (from step 00, for TPM heatmap)
+###   - paths.output/deseq2/exprSet_vst.Rdata       (from step 01)
+###   - paths.output/deseq2/DEseq2_final_diffRes.Rdata (from step 01)
+###   - paths.output/qc/counts.Rdata                (from step 00, for TPM heatmap)
 ###
 ### Output:
-###   - Heatmaps saved as PNG and vector PDF files in output/{project}/heatmap/
+###   - Heatmaps saved as PNG and vector PDF files under paths.output/heatmap/
 ### =============================================================================
 
 rm(list = ls())
 
-# Work from the project root so config and utility paths always resolve.
-local({
-  script_file <- sub(
-    "^--file=", "",
-    grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
-  )
-  if (length(script_file) == 0L) {
-    script_file <- tryCatch(
-      get("ofile", envir = parent.frame(), inherits = TRUE),
-      error = function(e) ""
-    )
-  }
-  if (length(script_file) == 1L && nzchar(script_file)) {
-    script_dir <- dirname(
-      normalizePath(script_file, winslash = "/", mustWork = TRUE)
-    )
-    project_root <- dirname(script_dir)
-    if (file.exists(file.path(project_root, "config", "config.yml"))) {
-      setwd(project_root)
-    }
-  }
+bulk_module_dir <- local({
+  sources <- unlist(lapply(sys.frames(), function(f) f$ofile), use.names = FALSE)
+  script <- if (length(sources)) tail(sources, 1L) else
+    sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
+  dirname(normalizePath(script, winslash = "/", mustWork = TRUE))
 })
+source(file.path(bulk_module_dir, "module.R"), encoding = "UTF-8")
+bulk_context <- init_module(bulk_module_dir, commandArgs(trailingOnly = TRUE))
+config <- bulk_context$config
 
 # Load required libraries
 library(dplyr)
@@ -45,16 +32,13 @@ library(pheatmap)
 library(viridisLite)
 library(export)
 
-# Load utility functions and project configuration
-source("utils/utils.R")
-config <- load_config()
-
 # Unpack config
 deseq2_dir    <- get_stage_output_dir(config, "deseq2", create = FALSE)
 qc_dir        <- get_stage_output_dir(config, "qc", create = FALSE)
 heatmap_dir   <- get_stage_output_dir(config, "heatmap")
 log2FC_cutoff <- log(config$thresholds$log2FC, 2)  # log2(1.5) ≈ 0.585
 pvalue_cutoff <- config$thresholds$pvalue
+plot_colors   <- config$plotting$heatmap_n_colors
 
 # Save a pheatmap object as matching high-resolution PNG and vector PDF files
 save_heatmap_pair <- function(plot, filename, width = 8, height = 8, dpi = 300) {
@@ -113,7 +97,7 @@ p_heatmap_significant <- pheatmap(
   annotation_legend = TRUE,
   show_rownames = FALSE,
   scale = "row",
-  color = heatmap_colors(50),
+  color = heatmap_colors(plot_colors),
   fontsize = 10
 )
 save_heatmap_pair(p_heatmap_significant, "heatmap_significant.png")
@@ -148,7 +132,7 @@ p_heatmap_top50 <- pheatmap(
   annotation_legend = TRUE,
   show_rownames = FALSE,
   scale = "row",
-  color = heatmap_colors(50),
+  color = heatmap_colors(plot_colors),
   fontsize = 10
 )
 save_heatmap_pair(p_heatmap_top50, "heatmap_top50.png")
@@ -171,7 +155,7 @@ p_heatmap_tpm <- pheatmap(
   show_colnames = TRUE,
   show_rownames = FALSE,
   annotation_col = annotation_col,
-  color = heatmap_colors(50),
+  color = heatmap_colors(plot_colors),
   border = FALSE
 )
 save_heatmap_pair(p_heatmap_tpm, "heatmap_top50_tpm.png")

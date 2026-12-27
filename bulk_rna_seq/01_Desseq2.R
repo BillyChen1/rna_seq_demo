@@ -6,39 +6,26 @@
 ###                     symbols and Entrez IDs.
 ###
 ### Input:
-###   - output/{project}/qc/counts.Rdata  (from step 00)
+###   - paths.output/qc/counts.Rdata  (from step 00)
 ###
 ### Output:
-###   - output/{project}/deseq2/exprSet_vst.Rdata      (VST-normalized expression matrix)
-###   - output/{project}/deseq2/deseq2_pca.png/.pdf    (PCA of VST expression)
-###   - output/{project}/deseq2/DEseq2_final_diffRes.Rdata (annotated DE results)
-###   - output/{project}/deseq2/DEseq2_final_diffRes.csv   (annotated DE results)
+###   - paths.output/deseq2/exprSet_vst.Rdata      (VST-normalized expression matrix)
+###   - paths.output/deseq2/deseq2_pca.png/.pdf    (PCA of VST expression)
+###   - paths.output/deseq2/DEseq2_final_diffRes.Rdata (annotated DE results)
+###   - paths.output/deseq2/DEseq2_final_diffRes.csv   (annotated DE results)
 ### =============================================================================
 
 rm(list = ls())
 
-# Work from the project root so config and utility paths always resolve.
-local({
-  script_file <- sub(
-    "^--file=", "",
-    grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
-  )
-  if (length(script_file) == 0L) {
-    script_file <- tryCatch(
-      get("ofile", envir = parent.frame(), inherits = TRUE),
-      error = function(e) ""
-    )
-  }
-  if (length(script_file) == 1L && nzchar(script_file)) {
-    script_dir <- dirname(
-      normalizePath(script_file, winslash = "/", mustWork = TRUE)
-    )
-    project_root <- dirname(script_dir)
-    if (file.exists(file.path(project_root, "config", "config.yml"))) {
-      setwd(project_root)
-    }
-  }
+bulk_module_dir <- local({
+  sources <- unlist(lapply(sys.frames(), function(f) f$ofile), use.names = FALSE)
+  script <- if (length(sources)) tail(sources, 1L) else
+    sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
+  dirname(normalizePath(script, winslash = "/", mustWork = TRUE))
 })
+source(file.path(bulk_module_dir, "module.R"), encoding = "UTF-8")
+bulk_context <- init_module(bulk_module_dir, commandArgs(trailingOnly = TRUE))
+config <- bulk_context$config
 
 # Load required libraries
 library(DESeq2)
@@ -48,11 +35,11 @@ library(dplyr)
 library(tibble)
 library(tidyr)
 library(AnnotationDbi)
-library(org.Mm.eg.db)
-
-# Load utility functions and project configuration
-source("utils/utils.R")
-config <- load_config()
+orgdb_name <- config$species$orgdb
+if (!requireNamespace(orgdb_name, quietly = TRUE)) {
+  stop("Organism annotation package is not installed: ", orgdb_name, call. = FALSE)
+}
+orgdb <- getExportedValue(orgdb_name, orgdb_name)
 
 # Unpack config
 qc_dir     <- get_stage_output_dir(config, "qc", create = FALSE)
@@ -114,9 +101,6 @@ dd <- results(dds, contrast = contrast)
 # 4. Annotate results with gene symbols and Entrez IDs
 # =============================================================================
 
-library(AnnotationDbi)
-library(org.Mm.eg.db)
-
 # Convert results to a clean tibble with gene_id as first column
 diff_res <- dd %>%
   as.data.frame() %>%
@@ -127,14 +111,14 @@ diff_res$gene_id <- strip_gene_version(diff_res$gene_id)
 
 # Map Ensembl gene IDs to SYMBOL and ENTREZID
 diff_res$symbol <- mapIds(
-  org.Mm.eg.db,
+  orgdb,
   keys = diff_res$gene_id,
   column = "SYMBOL",
   keytype = "ENSEMBL",
   multiVals = "first"
 )
 diff_res$entrez <- mapIds(
-  org.Mm.eg.db,
+  orgdb,
   keys = diff_res$gene_id,
   column = "ENTREZID",
   keytype = "ENSEMBL",

@@ -1,0 +1,372 @@
+# Shared configuration, input and plotting helpers for the standalone bulk module.
+# All paths are resolved from the YAML file, never from a parent project layout.
+
+resolve_path <- function(path, base) {
+  if (!grepl("^(/|[A-Za-z]:[/\\\\]|\\\\\\\\|~)", path)) {
+    path <- file.path(base, path)
+  }
+  path.expand(path)
+}
+
+read_config <- function(file) {
+  file <- normalizePath(file, winslash = "/", mustWork = TRUE)
+  lines <- readLines(file, encoding = "UTF-8", warn = FALSE)
+  cfg <- yaml::yaml.load(paste(lines, collapse = "\n"), eval.expr = FALSE)
+  if (!is.list(cfg)) stop("Configuration must be a YAML mapping: ", file, call. = FALSE)
+
+  string <- function(x) {
+    is.character(x) && length(x) == 1L && !is.na(x) && nzchar(trimws(x))
+  }
+  number <- function(x, min, max = Inf, integer = FALSE) {
+    is.numeric(x) && length(x) == 1L && is.finite(x) && x >= min && x <= max &&
+      (!integer || (x == floor(x) && x <= .Machine$integer.max))
+  }
+  check <- function(ok, name) {
+    if (!ok) stop("Missing or invalid setting: ", name, call. = FALSE)
+  }
+
+  check(string(cfg$project), "project")
+  for (key in c("samples", "quant_dir", "tx2gene", "output")) {
+    check(string(cfg$paths[[key]]), paste0("paths.", key))
+    cfg$paths[[key]] <- resolve_path(cfg$paths[[key]], dirname(file))
+  }
+
+  for (key in c("control", "control_desc", "treat", "treat_desc")) {
+    check(string(cfg$groups[[key]]), paste0("groups.", key))
+  }
+  check(cfg$groups$control_desc != cfg$groups$treat_desc,
+        "groups.control_desc and groups.treat_desc (must differ)")
+  check(cfg$groups$control != cfg$groups$treat,
+        "groups.control and groups.treat (must differ)")
+
+  check(number(cfg$thresholds$log2FC, 1) && cfg$thresholds$log2FC > 1,
+        "thresholds.log2FC")
+  check(number(cfg$thresholds$pvalue, 0, 1) && cfg$thresholds$pvalue > 0,
+        "thresholds.pvalue")
+  check(number(cfg$thresholds$low_expression, 0), "thresholds.low_expression")
+  check(number(cfg$thresholds$min_replicates, 2, integer = TRUE),
+        "thresholds.min_replicates")
+
+  for (key in c("orgdb", "kegg_organism")) {
+    check(string(cfg$species[[key]]), paste0("species.", key))
+  }
+
+  for (key in c("go_pvalue", "go_qvalue", "kegg_pvalue", "kegg_qvalue")) {
+    check(number(cfg$enrichment[[key]], 0, 1), paste0("enrichment.", key))
+  }
+  proxy <- cfg$enrichment$proxy_retry
+  check(is.null(proxy) || string(proxy), "enrichment.proxy_retry")
+
+  for (key in c("gene_id_column", "stat_column", "duplicate_policy")) {
+    check(string(cfg$gsea$ranking[[key]]), paste0("gsea.ranking.", key))
+  }
+  check(cfg$gsea$ranking$duplicate_policy %in% c("max_abs", "mean", "median"),
+        "gsea.ranking.duplicate_policy")
+  source <- cfg$gsea$gene_sets$source
+  check(string(source) && source %in% c("go", "gmt", "msigdbr"),
+        "gsea.gene_sets.source")
+  if (source == "go") {
+    check(string(cfg$gsea$gene_sets$go$ontology) &&
+            toupper(cfg$gsea$gene_sets$go$ontology) %in% c("BP", "MF", "CC"),
+          "gsea.gene_sets.go.ontology")
+  }
+  if (source == "gmt") {
+    gmt <- cfg$gsea$gene_sets$gmt$file
+    check(string(gmt), "gsea.gene_sets.gmt.file")
+    cfg$gsea$gene_sets$gmt$file <- resolve_path(gmt, dirname(file))
+  }
+  if (source == "msigdbr") {
+    for (key in c("db_species", "species", "collection")) {
+      check(string(cfg$gsea$gene_sets$msigdbr[[key]]),
+            paste0("gsea.gene_sets.msigdbr.", key))
+    }
+  }
+  p <- cfg$gsea$parameters
+  check(number(p$min_size, 1, integer = TRUE), "gsea.parameters.min_size")
+  check(number(p$max_size, 2, integer = TRUE) && p$max_size > p$min_size,
+        "gsea.parameters.max_size")
+  check(number(p$gsea_param, 0), "gsea.parameters.gsea_param")
+  check(number(p$eps, 0), "gsea.parameters.eps")
+  check(number(p$n_perm_simple, 1, integer = TRUE), "gsea.parameters.n_perm_simple")
+  check(number(p$seed, 0, integer = TRUE), "gsea.parameters.seed")
+  check(number(p$padj_cutoff, 0, 1), "gsea.parameters.padj_cutoff")
+  check(number(p$top_n, 1, integer = TRUE), "gsea.parameters.top_n")
+  check(number(p$enrichment_plots, 0, integer = TRUE),
+        "gsea.parameters.enrichment_plots")
+
+  plotting <- cfg$plotting
+  for (key in c("heatmap_n_colors", "top_genes_heatmap", "show_categories",
+                "volcano_xlim", "volcano_ylim")) {
+    check(number(plotting[[key]], if (key == "heatmap_n_colors") 2 else 1,
+                 integer = key %in% c("heatmap_n_colors", "top_genes_heatmap",
+                                      "show_categories")),
+          paste0("plotting.", key))
+  }
+  cfg
+}
+
+extract_config_arg <- function(args, module_dir) {
+  config_file <- file.path(module_dir, "config.yml")
+  index <- which(args == "--config")
+  if (length(index)) {
+    if (length(index) != 1L || index == length(args) ||
+        startsWith(args[[index + 1L]], "--")) {
+      stop("Use --config FILE once.", call. = FALSE)
+    }
+    config_file <- args[[index + 1L]]
+    args <- args[-c(index, index + 1L)]
+  }
+  list(
+    config_file = normalizePath(config_file, winslash = "/", mustWork = TRUE),
+    args = args
+  )
+}
+
+init_module <- function(module_dir, args = character()) {
+  old_libs <- .libPaths()
+  .libPaths(c(file.path(module_dir, "library"), old_libs))
+  parsed <- extract_config_arg(args, module_dir)
+  if (length(parsed$args)) {
+    stop("Unknown argument(s): ", paste(parsed$args, collapse = " "), call. = FALSE)
+  }
+  list(config_file = parsed$config_file, config = read_config(parsed$config_file))
+}
+
+get_stage_output_dir <- function(config, stage, create = TRUE) {
+  stages <- c("qc", "deseq2", "volcano", "heatmap", "enrich", "gsea")
+  stage <- tolower(stage)
+  if (length(stage) != 1L || !stage %in% stages) {
+    stop("Unknown pipeline stage: ", paste(stage, collapse = ", "), call. = FALSE)
+  }
+  stage_dir <- file.path(sub("[/\\\\]+$", "", config$paths$output), stage)
+  if (isTRUE(create) && !dir.exists(stage_dir)) {
+    dir.create(stage_dir, recursive = TRUE, showWarnings = FALSE)
+    if (!dir.exists(stage_dir)) {
+      stop("Cannot create output directory: ", stage_dir, call. = FALSE)
+    }
+  }
+  stage_dir
+}
+
+read_samples <- function(config) {
+  sheet <- read.csv(
+    config$paths$samples,
+    colClasses = "character",
+    check.names = FALSE,
+    fileEncoding = "UTF-8-BOM",
+    na.strings = character()
+  )
+  required <- c("sample", "group")
+  if (!all(required %in% names(sheet)) || anyDuplicated(names(sheet)) || !nrow(sheet)) {
+    stop("Sample sheet must contain sample and group columns and at least one row.",
+         call. = FALSE)
+  }
+  if (anyNA(sheet$sample) || anyNA(sheet$group) ||
+      any(!nzchar(sheet$sample)) || any(!nzchar(sheet$group)) ||
+      anyDuplicated(tolower(sheet$sample)) ||
+      any(!grepl("^[A-Za-z0-9][A-Za-z0-9_.-]*$", sheet$sample))) {
+    stop("Sample IDs must be non-empty, unique and use letters, digits, _, . or -.",
+         call. = FALSE)
+  }
+
+  groups <- config$groups
+  selected <- sheet$group %in% c(groups$control_desc, groups$treat_desc)
+  sheet <- sheet[selected, , drop = FALSE]
+  counts <- table(factor(sheet$group, levels = c(groups$control_desc, groups$treat_desc)))
+  if (any(counts == 0L)) {
+    stop("Sample sheet has no rows for configured group(s): ",
+         paste(names(counts)[counts == 0L], collapse = ", "), call. = FALSE)
+  }
+  min_rep <- config$thresholds$min_replicates
+  if (any(counts < min_rep)) {
+    stop("Each selected group needs at least thresholds.min_replicates samples.",
+         call. = FALSE)
+  }
+
+  files <- file.path(config$paths$quant_dir, sheet$sample, "quant.sf")
+  if ("file" %in% names(sheet)) {
+    custom <- !is.na(sheet$file) & nzchar(trimws(sheet$file))
+    files[custom] <- vapply(
+      sheet$file[custom],
+      resolve_path,
+      character(1),
+      base = dirname(config$paths$samples),
+      USE.NAMES = FALSE
+    )
+  }
+  missing <- files[!file.exists(files)]
+  if (length(missing)) {
+    stop("Required quantification file(s) not found:\n  ",
+         paste(missing, collapse = "\n  "), call. = FALSE)
+  }
+  files <- normalizePath(files, winslash = "/", mustWork = TRUE)
+  if (anyDuplicated(if (.Platform$OS.type == "windows") tolower(files) else files)) {
+    stop("Multiple samples point to the same quantification file.", call. = FALSE)
+  }
+
+  internal <- ifelse(
+    sheet$group == groups$treat_desc,
+    groups$treat,
+    groups$control
+  )
+  metadata <- data.frame(
+    sample = sheet$sample,
+    group = factor(internal, levels = c(groups$control, groups$treat)),
+    row.names = sheet$sample,
+    stringsAsFactors = FALSE
+  )
+  manifest <- data.frame(
+    sample = sheet$sample,
+    group = internal,
+    desc = sheet$group,
+    file = files,
+    stringsAsFactors = FALSE
+  )
+  list(
+    metadata = metadata,
+    files = stats::setNames(files, sheet$sample),
+    manifest = manifest
+  )
+}
+
+read_tx_map <- function(path) {
+  txmap <- read.csv(
+    path,
+    colClasses = "character",
+    fileEncoding = "UTF-8-BOM",
+    check.names = FALSE
+  )
+  if (ncol(txmap) < 2L || !nrow(txmap)) {
+    stop("Expected a transcript-to-gene table with two columns: ", path,
+         call. = FALSE)
+  }
+  txmap <- txmap[, 1:2, drop = FALSE]
+  names(txmap) <- c("tx_id", "gene_id")
+  if (anyNA(txmap) || any(!nzchar(txmap$tx_id)) || any(!nzchar(txmap$gene_id)) ||
+      anyDuplicated(txmap$tx_id)) {
+    stop("Missing IDs or duplicate transcript IDs in ", path, call. = FALSE)
+  }
+  txmap
+}
+
+read_pipeline_inputs <- function(config) {
+  samples <- read_samples(config)
+  txmap <- read_tx_map(config$paths$tx2gene)
+  required <- c("Name", "Length", "EffectiveLength", "TPM", "NumReads")
+  for (file in samples$files) {
+    header <- names(read.delim(file, nrows = 0, check.names = FALSE))
+    if (!identical(header, required)) {
+      stop("Invalid Salmon header: ", file, call. = FALSE)
+    }
+  }
+  md5 <- unname(tools::md5sum(samples$files))
+  if (anyNA(md5)) stop("Cannot read one or more quantification files.", call. = FALSE)
+  samples$manifest$md5 <- md5
+  samples$txmap <- txmap
+  samples
+}
+
+check_destination <- function(config) {
+  out <- config$paths$output
+  if (file.exists(out) && !dir.exists(out)) {
+    stop("Configured output path is not a directory: ", out, call. = FALSE)
+  }
+  if (dir.exists(out) && length(list.files(out, all.files = TRUE, no.. = TRUE))) {
+    stop("Existing results protected. Choose a new paths.output directory: ", out,
+         call. = FALSE)
+  }
+  invisible(out)
+}
+
+check_files_exist <- function(...) {
+  files <- c(...)
+  missing <- files[!file.exists(files)]
+  if (length(missing)) {
+    stop("Required file(s) not found:\n  ", paste(missing, collapse = "\n  "),
+         call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+strip_gene_version <- function(gene_ids) gsub("\\.\\d+$", "", gene_ids)
+
+classify_significance <- function(data, log2FC_cutoff, pvalue) {
+  stopifnot(c("log2FoldChange", "pvalue") %in% colnames(data))
+  signfc <- ifelse(
+    data$pvalue < pvalue & abs(data$log2FoldChange) > log2FC_cutoff,
+    ifelse(data$log2FoldChange > 0, "UP", "DOWN"),
+    "NOT_SIGNIFICANT"
+  )
+  as.factor(signfc)
+}
+
+heatmap_colors <- function(n = 50) {
+  colorRampPalette(c("#0000FF", "white", "#FF0000"))(n)
+}
+
+build_annotation_col <- function(group, sample_names) {
+  stopifnot(length(group) == length(sample_names))
+  data.frame(group = group, row.names = sample_names)
+}
+
+filter_diff_genes <- function(diff_res, log2FC_cutoff, pvalue,
+                              direction = c("both", "up", "down")) {
+  direction <- match.arg(direction)
+  idx <- switch(
+    direction,
+    up = diff_res$log2FoldChange > log2FC_cutoff & diff_res$pvalue < pvalue,
+    down = diff_res$log2FoldChange < -log2FC_cutoff & diff_res$pvalue < pvalue,
+    both = abs(diff_res$log2FoldChange) > log2FC_cutoff & diff_res$pvalue < pvalue
+  )
+  diff_res[idx, , drop = FALSE]
+}
+
+get_direction_genes <- function(diff_res, log2FC_cutoff, pvalue, direction) {
+  direction <- match.arg(direction, c("up", "down"))
+  out <- filter_diff_genes(diff_res, log2FC_cutoff, pvalue, direction)
+  out[!is.na(out$symbol) & out$symbol != "", , drop = FALSE]
+}
+
+plot_output_paths <- function(filename) {
+  if (!grepl("\\.(png|pdf)$", filename, ignore.case = TRUE)) {
+    stop("Figure filename must end in .png or .pdf.", call. = FALSE)
+  }
+  stem <- sub("\\.(png|pdf)$", "", filename, ignore.case = TRUE)
+  c(png = paste0(stem, ".png"), pdf = paste0(stem, ".pdf"))
+}
+
+save_ggplot_pair <- function(plot, filename, width = 8, height = 6, dpi = 300) {
+  paths <- plot_output_paths(filename)
+  pdf_device <- if (capabilities("cairo")) grDevices::cairo_pdf else grDevices::pdf
+  ggplot2::ggsave(
+    filename = paths[["png"]], plot = plot, width = width, height = height,
+    dpi = dpi, bg = "white"
+  )
+  ggplot2::ggsave(
+    filename = paths[["pdf"]], plot = plot, width = width, height = height,
+    bg = "white", device = pdf_device
+  )
+  invisible(paths)
+}
+
+save_base_plot_pair <- function(draw_fun, filename, width = 8, height = 6, dpi = 300) {
+  paths <- plot_output_paths(filename)
+  grDevices::png(
+    filename = paths[["png"]], width = width, height = height,
+    units = "in", res = dpi, bg = "white"
+  )
+  tryCatch(draw_fun(), finally = grDevices::dev.off())
+  if (capabilities("cairo")) {
+    grDevices::cairo_pdf(
+      filename = paths[["pdf"]], width = width, height = height,
+      family = "sans", bg = "white"
+    )
+  } else {
+    grDevices::pdf(
+      file = paths[["pdf"]], width = width, height = height,
+      family = "Helvetica", bg = "white", useDingbats = FALSE
+    )
+  }
+  tryCatch(draw_fun(), finally = grDevices::dev.off())
+  invisible(paths)
+}

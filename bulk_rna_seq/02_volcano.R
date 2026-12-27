@@ -5,45 +5,28 @@
 ###                     differential gene expression with significance coloring.
 ###
 ### Input:
-###   - output/{project}/deseq2/DEseq2_final_diffRes.Rdata  (from step 01)
+###   - paths.output/deseq2/DEseq2_final_diffRes.Rdata  (from step 01)
 ###
 ### Output:
-###   - Volcano plots saved as PNG and vector PDF files in output/{project}/volcano/
+###   - Volcano plots saved as PNG and vector PDF files under paths.output/volcano/
 ### =============================================================================
 
 rm(list = ls())
 
-# Work from the project root so config and utility paths always resolve.
-local({
-  script_file <- sub(
-    "^--file=", "",
-    grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
-  )
-  if (length(script_file) == 0L) {
-    script_file <- tryCatch(
-      get("ofile", envir = parent.frame(), inherits = TRUE),
-      error = function(e) ""
-    )
-  }
-  if (length(script_file) == 1L && nzchar(script_file)) {
-    script_dir <- dirname(
-      normalizePath(script_file, winslash = "/", mustWork = TRUE)
-    )
-    project_root <- dirname(script_dir)
-    if (file.exists(file.path(project_root, "config", "config.yml"))) {
-      setwd(project_root)
-    }
-  }
+bulk_module_dir <- local({
+  sources <- unlist(lapply(sys.frames(), function(f) f$ofile), use.names = FALSE)
+  script <- if (length(sources)) tail(sources, 1L) else
+    sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
+  dirname(normalizePath(script, winslash = "/", mustWork = TRUE))
 })
+source(file.path(bulk_module_dir, "module.R"), encoding = "UTF-8")
+bulk_context <- init_module(bulk_module_dir, commandArgs(trailingOnly = TRUE))
+config <- bulk_context$config
 
 # Load required libraries
 library(ggplot2)
 library(ggrepel)
 library(export)
-
-# Load utility functions and project configuration
-source("utils/utils.R")
-config <- load_config()
 
 # Unpack config
 deseq2_dir      <- get_stage_output_dir(config, "deseq2", create = FALSE)
