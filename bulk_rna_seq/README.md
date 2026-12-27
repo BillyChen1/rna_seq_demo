@@ -20,7 +20,6 @@ bulk_rna_seq/
   03_heatmap.R             差异基因与候选基因热图
   04_enrich.R              上/下调基因的 KEGG、GO 富集
   05_gsea.R                preranked GSEA
-  plot_gsea_pathway.R      按通路绘制 GSEA 富集曲线
   input/
     samples.csv            样本与分组表
     quant/<sample>/quant.sf
@@ -165,16 +164,10 @@ local({
 
 ## GSEA 单通路绘图
 
-`plot_gsea_pathway.R` 默认读取模块 `config.yml` 所指向的输出：
-
-```powershell
-& $r --vanilla plot_gsea_pathway.R --pathway GO:0002250
-& $r --vanilla plot_gsea_pathway.R --config other.yml --pathway "adaptive immune response"
-& $r --vanilla plot_gsea_pathway.R --help
-```
-
-`--gsea-rdata` 和 `--output` 可覆盖默认位置；`--output-png` 可指定 PNG。默认
-在 `paths.output/gsea/` 生成同名 PDF 和 PNG。
+单通路 GSEA 绘图已拆成项目根目录下的独立脚本
+[`plot/plot_gsea_pathway.R`](../plot/plot_gsea_pathway.R)。它直接接收 GO ID
+以及差异分析 `.rds` 或 `.csv`，不读取本模块的配置、函数或 GSEA 缓存。输入
+列要求、参数和示例见 [绘图说明](../plot/README.md)。
 
 ## 分析口径与依赖
 

@@ -4,21 +4,21 @@
 # 相对路径均以本配置文件所在目录为准。默认比较是 caries 相对 normal。
 # 切换比较时，请同时修改 paths.output 和 groups 的两个 *_desc 字段。
 
-project: "caries_vs_normal"
+project: "pulpitis_vs_caries"
 
 paths:
   samples: "input/samples.csv"
   quant_dir: "input/quant"
   tx2gene: "input/tx2gene.csv"
-  output: "runs/default"
+  output: "runs/pulpitis_vs_caries"
 
 # sample,group 表中的分组名称。control_desc 为对照组，treat_desc 为处理组；
 # DESeq2 结果方向为 treat_desc 相对 control_desc。
 groups:
   control: "control"
-  control_desc: "normal"
+  control_desc: "caries"
   treat: "treat"
-  treat_desc: "caries"
+  treat_desc: "pulpitis"
 
 # 差异基因筛选与低表达过滤
 thresholds:

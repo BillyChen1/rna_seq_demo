@@ -1,16 +1,19 @@
 #!/usr/bin/env Rscript
 
 ### =============================================================================
-### Plot one GSEA pathway as publication-style PNG and vector PDF
+### Standalone GO GSEA pathway plotter
 ### =============================================================================
-### Reads the ranked Entrez statistics and GSEA objects saved by 05_gsea.R.
+### Reads a differential-expression table (.rds or .csv), builds an Entrez
+### ranking from its statistic column, extracts one GO gene set from a local
+### OrgDb, runs single-pathway preranked GSEA, and writes matching PDF and PNG
+### figures. It does not read bulk_rna_seq configs, caches, or other modules.
 ###
-### Examples (from the bulk_rna_seq directory):
-###   Rscript plot_gsea_pathway.R --pathway GO:0002250
-###   Rscript plot_gsea_pathway.R --pathway "adaptive immune response"
-###   Rscript plot_gsea_pathway.R --config other.yml --pathway GO:0002250
-###   Rscript plot_gsea_pathway.R --pathway GO:0002250 --output figures/GO0002250.pdf
-###   (a matching GO0002250.png is written alongside the PDF)
+### Examples (run from the project root):
+###   Rscript plot/plot_gsea_pathway.R --go-id GO:0002250 \
+###     --deg bulk_rna_seq/runs/pulpitis_vs_caries/deseq2/DEseq2_final_diffRes.csv
+###   Rscript plot/plot_gsea_pathway.R --go-id GO:0002250 --deg de_results.rds \
+###     --output plot/output/GO0002250.pdf
+###   A PNG with the same basename is written alongside the PDF.
 ###
 ### Use --help to see all options.
 ### =============================================================================
@@ -23,16 +26,26 @@ print_usage <- function() {
   cat(
     paste0(
       "Usage:\n",
-      "  Rscript plot_gsea_pathway.R --pathway <GO ID or pathway name> [options]\n\n",
+      "  Rscript plot/plot_gsea_pathway.R --go-id <GO:...> --deg <file.rds|file.csv> [options]\n\n",
       "Required:\n",
-      "  --pathway <value>       Exact GO/pathway ID, exact description, or unique text fragment\n\n",
+      "  --go-id <GO ID>         Exact GO term ID, e.g. GO:0002250 (alias: --pathway)\n",
+      "  --deg <file>            DE result table in .rds or .csv format\n",
+      "                          (alias: --deg-file); requires Entrez IDs and a statistic column\n\n",
       "Options:\n",
-      "  --config <file.yml>     Configuration file; paths relative to this file\n",
-      "                          Default: config.yml beside this script\n",
-      "  --gsea-rdata <file>     GSEA Rdata from 05_gsea.R\n",
-      "                          Default: paths.output/gsea/gsea_results.Rdata\n",
+      "  --orgdb <package>       Local organism annotation package\n",
+      "                          Default: org.Mm.eg.db\n",
+      "  --gene-col <name>       Entrez ID column; default auto-detects entrez\n",
+      "  --stat-col <name>       Ranking statistic column; default auto-detects stat\n",
+      "  --duplicate-policy <p>  Collapse duplicate Entrez IDs: max_abs, mean, median\n",
+      "                          Default: max_abs\n",
+      "  --min-size <n>          Minimum overlap with ranked genes, default 15\n",
+      "  --max-size <n>          Maximum overlap with ranked genes, default 500\n",
+      "  --gsea-param <value>    fgsea weighting exponent, default 1\n",
+      "  --eps <value>           fgsea boundary for adaptive p-value estimation, default 0\n",
+      "  --n-perm-simple <n>     Initial permutations, default 1000\n",
+      "  --seed <n>              Random seed, default 2026\n",
       "  --output <file.pdf>     Output PDF path; default PNG uses the same basename\n",
-      "                          Default: paths.output/gsea/gsea_plot_<pathway>.pdf\n",
+      "                          Default: output/gsea_GO_0002250.pdf beside this script\n",
       "  --output-png <file.png> Optional custom PNG path\n",
       "  --title <text>          Override the automatic figure title\n",
       "  --width <inches>        PDF width, default 7.5\n",
@@ -45,18 +58,27 @@ print_usage <- function() {
 
 parse_cli <- function(args) {
   opts <- list(
-    config = NULL,
-    pathway = NULL,
-    gsea_rdata = NULL,
+    go_id = NULL,
+    deg = NULL,
+    orgdb = "org.Mm.eg.db",
+    gene_col = NULL,
+    stat_col = NULL,
+    duplicate_policy = "max_abs",
+    min_size = 15L,
+    max_size = 500L,
+    gsea_param = 1,
+    eps = 0,
+    n_perm_simple = 1000L,
+    seed = 2026L,
     output = NULL,
     title = NULL,
     width = 7.5,
     height = 4.7,
     bins = 90L,
     output_png = NULL,
-    preview_png = NULL,
     help = FALSE
   )
+  aliases <- c(go = "go_id", pathway = "go_id", deg_file = "deg", input = "deg")
   allowed <- setdiff(names(opts), "help")
   i <- 1L
 
@@ -83,11 +105,17 @@ parse_cli <- function(args) {
       }
 
       if (!key %in% allowed) {
-        stopf("Unknown option: --", gsub("_", "-", key, fixed = TRUE))
+        if (key %in% names(aliases)) {
+          key <- aliases[[key]]
+        } else {
+          stopf("Unknown option: --", gsub("_", "-", key, fixed = TRUE))
+        }
       }
       opts[[key]] <- value
-    } else if (is.null(opts$pathway)) {
-      opts$pathway <- arg
+    } else if (is.null(opts$go_id)) {
+      opts$go_id <- arg
+    } else if (is.null(opts$deg)) {
+      opts$deg <- arg
     } else {
       stopf("Unexpected positional argument: ", arg)
     }
@@ -96,7 +124,7 @@ parse_cli <- function(args) {
   opts
 }
 
-find_module_dir <- function() {
+find_script_dir <- function() {
   file_arg <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
   if (length(file_arg) > 0) {
     script_path <- sub("^--file=", "", file_arg[[1]])
@@ -112,54 +140,176 @@ clean_pathway_id <- function(x) {
   gsub("[^A-Za-z0-9]+", "_", x)
 }
 
-normalize_text <- function(x) {
-  tolower(trimws(as.character(x)))
+read_de_table <- function(file) {
+  ext <- tolower(tools::file_ext(file))
+  obj <- if (ext == "rds") {
+    readRDS(file)
+  } else if (ext == "csv") {
+    read.csv(
+      file,
+      colClasses = "character",
+      check.names = FALSE,
+      fileEncoding = "UTF-8-BOM"
+    )
+  } else if (ext %in% c("rdata", "rda")) {
+    env <- new.env(parent = emptyenv())
+    loaded <- load(file, envir = env)
+    if ("diff_res" %in% loaded) {
+      env$diff_res
+    } else {
+      tables <- loaded[vapply(loaded, function(n) is.data.frame(env[[n]]), logical(1))]
+      if (length(tables) != 1L) {
+        stopf("Rdata input must contain diff_res or exactly one data.frame.")
+      }
+      env[[tables[[1L]]]]
+    }
+  } else {
+    stopf("Unsupported --deg file extension '.", ext, "'. Use .rds or .csv.")
+  }
+
+  if (inherits(obj, "DataFrame")) obj <- as.data.frame(obj)
+  if (is.data.frame(obj)) return(obj)
+  if (is.list(obj)) {
+    if ("diff_res" %in% names(obj) && is.data.frame(obj$diff_res)) {
+      return(obj$diff_res)
+    }
+    tables <- obj[vapply(obj, is.data.frame, logical(1))]
+    if (length(tables) == 1L) return(tables[[1L]])
+  }
+  stopf("--deg must contain a differential-expression data.frame.")
 }
 
-find_pathway_index <- function(query, gsea_res) {
-  query_clean <- normalize_text(query)
-  ids <- as.character(gsea_res$pathway)
-  descriptions <- if ("Description" %in% colnames(gsea_res)) {
-    as.character(gsea_res$Description)
-  } else {
-    rep(NA_character_, nrow(gsea_res))
+find_column <- function(table, requested, candidates, role) {
+  if (!is.null(requested) && nzchar(trimws(requested))) {
+    if (!requested %in% colnames(table)) {
+      stopf(role, " column '", requested, "' not found in DE table.")
+    }
+    return(requested)
   }
-
-  exact_id <- which(normalize_text(ids) == query_clean)
-  if (length(exact_id) == 1L) {
-    return(exact_id)
-  }
-
-  exact_desc <- which(!is.na(descriptions) & normalize_text(descriptions) == query_clean)
-  if (length(exact_desc) == 1L) {
-    return(exact_desc)
-  }
-  if (length(exact_desc) > 1L) {
+  found <- candidates[candidates %in% colnames(table)]
+  if (!length(found)) {
     stopf(
-      "Description matches multiple pathways: ",
-      paste(ids[exact_desc], collapse = ", "),
-      ". Please supply one exact pathway ID."
+      "Could not detect a ", role, " column. Expected one of: ",
+      paste(candidates, collapse = ", "), "."
     )
   }
+  found[[1L]]
+}
 
-  searchable <- paste(ids, descriptions)
-  partial <- which(grepl(query_clean, normalize_text(searchable), fixed = TRUE))
-  if (length(partial) == 1L) {
-    return(partial)
+build_entrez_ranking <- function(table, gene_col, stat_col,
+                                 duplicate_policy = "max_abs") {
+  entrez <- trimws(as.character(table[[gene_col]]))
+  stat <- suppressWarnings(as.numeric(table[[stat_col]]))
+  valid <- !is.na(entrez) & nzchar(entrez) & is.finite(stat)
+  if (!any(valid)) {
+    stopf("No finite ", stat_col, "/", gene_col, " pairs are available for GSEA.")
   }
-  if (length(partial) > 1L) {
-    shown <- head(ids[partial], 12L)
-    suffix <- if (length(partial) > 12L) ", ..." else ""
+
+  split_stat <- split(stat[valid], entrez[valid])
+  duplicate_policy <- tolower(trimws(duplicate_policy))
+  collapse_stat <- switch(
+    duplicate_policy,
+    max_abs = function(x) x[which.max(abs(x))],
+    mean = function(x) mean(x),
+    median = function(x) stats::median(x),
     stopf(
-      "'", query, "' is ambiguous and matches ", length(partial), " pathways: ",
-      paste(shown, collapse = ", "), suffix,
-      ". Please use an exact pathway ID."
+      "Unsupported --duplicate-policy: ", duplicate_policy,
+      ". Use max_abs, mean, or median."
+    )
+  )
+  collapsed <- vapply(split_stat, collapse_stat, numeric(1))
+  ranked <- stats::setNames(as.numeric(collapsed), names(collapsed))
+  ranked[order(ranked, decreasing = TRUE)]
+}
+
+load_go_pathway <- function(go_id, orgdb_name, ranked_ids,
+                            min_size, max_size) {
+  if (!grepl("^GO:[0-9]{7}$", go_id)) {
+    stopf("--go-id must be an exact GO term ID such as GO:0002250.")
+  }
+  if (!requireNamespace("GO.db", quietly = TRUE)) {
+    stopf("Package 'GO.db' is required to resolve GO term names and ontologies.")
+  }
+  if (!requireNamespace("AnnotationDbi", quietly = TRUE)) {
+    stopf("Package 'AnnotationDbi' is required to query GO annotations.")
+  }
+  if (!requireNamespace(orgdb_name, quietly = TRUE)) {
+    stopf("Organism annotation package is not installed: ", orgdb_name)
+  }
+
+  go_db <- getExportedValue("GO.db", "GO.db")
+  info <- suppressMessages(AnnotationDbi::select(
+    go_db,
+    keys = go_id,
+    columns = c("TERM", "ONTOLOGY"),
+    keytype = "GOID"
+  ))
+  if (!nrow(info)) stopf("Unknown GO term ID: ", go_id)
+  description <- as.character(info$TERM[[1L]])
+  ontology <- toupper(trimws(as.character(info$ONTOLOGY[[1L]])))
+  if (is.na(description) || !nzchar(description)) description <- go_id
+
+  orgdb <- getExportedValue(orgdb_name, orgdb_name)
+  if (!"GOALL" %in% AnnotationDbi::keytypes(orgdb)) {
+    stopf(
+      "Annotation package ", orgdb_name,
+      " does not support GOALL queries required for GO GSEA."
     )
   }
+  members <- suppressMessages(AnnotationDbi::select(
+    orgdb,
+    keys = go_id,
+    columns = c("ENTREZID", "ONTOLOGYALL"),
+    keytype = "GOALL"
+  ))
+  keep <- !is.na(members$ONTOLOGYALL) &
+    toupper(as.character(members$ONTOLOGYALL)) == ontology & !is.na(members$ENTREZID)
+  genes <- unique(as.character(members$ENTREZID[keep]))
+  genes <- intersect(genes, ranked_ids)
 
-  stopf(
-    "No pathway matched '", query,
-    "'. Use an exact pathway ID from gsea_results.csv."
+  if (!length(genes)) {
+    stopf("GO term ", go_id, " has no genes in the ranked Entrez universe.")
+  }
+  if (length(genes) < min_size || length(genes) > max_size) {
+    stopf(
+      "GO term ", go_id, " has ", length(genes),
+      " ranked genes, outside the configured size range [",
+      min_size, ", ", max_size, "]."
+    )
+  }
+  list(genes = genes, description = description, ontology = ontology)
+}
+
+run_single_pathway_gsea <- function(go_id, genes, ranked_stats, description,
+                                    ontology, settings) {
+  if (!requireNamespace("fgsea", quietly = TRUE)) {
+    stopf("Package 'fgsea' is required for GSEA statistics.")
+  }
+  pathways <- stats::setNames(list(genes), go_id)
+  set.seed(settings$seed)
+  fit <- suppressWarnings(fgsea::fgsea(
+    pathways = pathways,
+    stats = ranked_stats,
+    minSize = settings$min_size,
+    maxSize = settings$max_size,
+    gseaParam = settings$gsea_param,
+    eps = settings$eps,
+    nPermSimple = settings$n_perm_simple,
+    scoreType = "std",
+    nproc = 1L
+  ))
+  fit <- as.data.frame(fit)
+  if (!nrow(fit)) stopf("fgsea returned no result for ", go_id, ".")
+  data.frame(
+    pathway = go_id,
+    pval = fit$pval[[1L]],
+    padj = fit$padj[[1L]],
+    ES = fit$ES[[1L]],
+    NES = fit$NES[[1L]],
+    size = fit$size[[1L]],
+    Description = description,
+    Ontology = ontology,
+    stringsAsFactors = FALSE
   )
 }
 
@@ -524,11 +674,11 @@ render_gsea_pdf <- function(output, title, stats, running, chosen_res,
   invisible(output)
 }
 
-render_gsea_png_preview <- function(output, title, stats, running, chosen_res,
-                                    width = 7.5, height = 4.7, bins = 90L,
-                                    resolution = 300) {
+render_gsea_png <- function(output, title, stats, running, chosen_res,
+                            width = 7.5, height = 4.7, bins = 90L,
+                            resolution = 300) {
   if (!requireNamespace("ragg", quietly = TRUE)) {
-    stopf("Package 'ragg' is required for --preview-png.")
+    stopf("Package 'ragg' is required for PNG output.")
   }
   output_dir <- dirname(output)
   if (!dir.exists(output_dir)) {
@@ -560,104 +710,92 @@ main <- function() {
     print_usage()
     return(invisible(NULL))
   }
-  if (is.null(opts$pathway) || !nzchar(trimws(opts$pathway))) {
+  if (is.null(opts$go_id) || !nzchar(trimws(opts$go_id))) {
     print_usage()
-    stopf("Please provide --pathway.")
+    stopf("Please provide --go-id.")
+  }
+  if (is.null(opts$deg) || !nzchar(trimws(opts$deg))) {
+    print_usage()
+    stopf("Please provide --deg with a .rds or .csv differential-expression table.")
   }
 
-  module_dir <- find_module_dir()
-  source(file.path(module_dir, "module.R"), local = TRUE, encoding = "UTF-8")
-  config_path <- if (is.null(opts$config)) {
-    file.path(module_dir, "config.yml")
-  } else {
-    opts$config
+  as_number <- function(value, name, min = -Inf) {
+    number <- suppressWarnings(as.numeric(value))
+    if (length(number) != 1L || !is.finite(number) || number < min) {
+      stopf("--", name, " must be a finite number >= ", min, ".")
+    }
+    number
   }
-  config <- read_config(config_path)
-  gsea_dir <- get_stage_output_dir(config, "gsea", create = FALSE)
-
-  gsea_rdata <- if (is.null(opts$gsea_rdata)) {
-    file.path(gsea_dir, "gsea_results.Rdata")
-  } else {
-    opts$gsea_rdata
-  }
-  if (!file.exists(gsea_rdata)) {
-    stopf(
-      "GSEA Rdata not found: ", gsea_rdata,
-      ". Run 05_gsea.R first or provide --gsea-rdata."
-    )
+  as_integer <- function(value, name, min) {
+    number <- suppressWarnings(as.numeric(value))
+    if (length(number) != 1L || !is.finite(number) || number < min ||
+        number != floor(number)) {
+      stopf("--", name, " must be an integer >= ", min, ".")
+    }
+    as.integer(number)
   }
 
-  gsea_env <- new.env(parent = emptyenv())
-  load(gsea_rdata, envir = gsea_env)
-  required_objects <- c("ranked_stats", "pathways", "gsea_res")
-  missing_objects <- required_objects[
-    !vapply(required_objects, exists, logical(1), envir = gsea_env, inherits = FALSE)
-  ]
-  if (length(missing_objects) > 0) {
-    stopf(
-      "The Rdata file is missing object(s): ",
-      paste(missing_objects, collapse = ", ")
-    )
-  }
+  go_id <- toupper(trimws(opts$go_id))
+  deg_file <- normalizePath(opts$deg, winslash = "/", mustWork = TRUE)
+  width <- as_number(opts$width, "width", min = .Machine$double.eps)
+  height <- as_number(opts$height, "height", min = .Machine$double.eps)
+  bins <- as_integer(opts$bins, "bins", 2L)
+  min_size <- as_integer(opts$min_size, "min-size", 1L)
+  max_size <- as_integer(opts$max_size, "max-size", 2L)
+  if (max_size <= min_size) stopf("--max-size must be greater than --min-size.")
+  settings <- list(
+    min_size = min_size,
+    max_size = max_size,
+    gsea_param = as_number(opts$gsea_param, "gsea-param", 0),
+    eps = as_number(opts$eps, "eps", 0),
+    n_perm_simple = as_integer(opts$n_perm_simple, "n-perm-simple", 1L),
+    seed = as_integer(opts$seed, "seed", 0L)
+  )
 
-  stats <- gsea_env$ranked_stats
-  pathways <- gsea_env$pathways
-  gsea_res <- as.data.frame(gsea_env$gsea_res)
-  if (!is.numeric(stats) || is.null(names(stats))) {
-    stopf("ranked_stats must be a named numeric vector.")
-  }
-  if (anyDuplicated(names(stats))) {
-    stopf("ranked_stats contains duplicated gene names.")
-  }
-  stats <- stats[order(stats, decreasing = TRUE)]
+  de_table <- read_de_table(deg_file)
+  gene_col <- find_column(
+    de_table, opts$gene_col,
+    c("entrez", "ENTREZID", "EntrezID", "entrez_id"),
+    "Entrez gene ID"
+  )
+  stat_col <- find_column(
+    de_table, opts$stat_col,
+    c("stat", "wald_stat", "waldStat", "WaldStat"),
+    "GSEA ranking statistic"
+  )
+  stats <- build_entrez_ranking(
+    de_table, gene_col, stat_col, opts$duplicate_policy
+  )
 
-  pathway_index <- find_pathway_index(opts$pathway, gsea_res)
-  chosen_res <- gsea_res[pathway_index, , drop = FALSE]
-  pathway_id <- as.character(chosen_res$pathway[[1]])
-  pathway_genes <- pathways[[pathway_id]]
-  if (is.null(pathway_genes)) {
-    stopf("Pathway members are not available for ", pathway_id, ".")
-  }
-
-  gsea_param <- if (is.null(config$gsea$parameters$gsea_param)) {
-    1
-  } else {
-    as.numeric(config$gsea$parameters$gsea_param)
-  }
-  running <- compute_running_es(pathway_genes, stats, gsea_param = gsea_param)
-
-  width <- as.numeric(opts$width)
-  height <- as.numeric(opts$height)
-  bins <- suppressWarnings(as.integer(opts$bins))
-  if (!is.finite(width) || width <= 0 ||
-      !is.finite(height) || height <= 0) {
-    stopf("--width and --height must be positive numbers.")
-  }
-  if (is.na(bins) || bins < 2L) {
-    stopf("--bins must be an integer >= 2.")
-  }
+  orgdb_name <- trimws(opts$orgdb)
+  if (!nzchar(orgdb_name)) stopf("--orgdb must not be empty.")
+  pathway <- load_go_pathway(
+    go_id, orgdb_name, names(stats), settings$min_size, settings$max_size
+  )
+  running <- compute_running_es(
+    pathway$genes, stats, gsea_param = settings$gsea_param
+  )
+  chosen_res <- run_single_pathway_gsea(
+    go_id, pathway$genes, stats, pathway$description, pathway$ontology, settings
+  )
 
   title <- make_plot_title(chosen_res, opts$title)
+  script_dir <- find_script_dir()
   output <- if (is.null(opts$output)) {
-    file.path(gsea_dir, paste0("gsea_plot_", clean_pathway_id(pathway_id), ".pdf"))
+    file.path(
+      script_dir, "output",
+      paste0("gsea_", clean_pathway_id(go_id), ".pdf")
+    )
   } else {
-    opts$output
+    path.expand(opts$output)
   }
   if (!grepl("\\.pdf$", output, ignore.case = TRUE)) {
     stopf("--output must be a .pdf file.")
   }
-  if (!is.null(opts$output_png) && !is.null(opts$preview_png)) {
-    stopf("Use only one of --output-png or --preview-png.")
-  }
-  requested_png <- if (!is.null(opts$output_png)) {
-    opts$output_png
-  } else {
-    opts$preview_png
-  }
-  png_output <- if (is.null(requested_png)) {
+  png_output <- if (is.null(opts$output_png)) {
     sub("\\.pdf$", ".png", output, ignore.case = TRUE)
   } else {
-    requested_png
+    path.expand(opts$output_png)
   }
   if (!grepl("\\.png$", png_output, ignore.case = TRUE)) {
     stopf("PNG output path must end in .png.")
@@ -673,7 +811,7 @@ main <- function() {
     height = height,
     bins = bins
   )
-  render_gsea_png_preview(
+  render_gsea_png(
     output = png_output,
     title = title,
     stats = stats,
@@ -687,14 +825,18 @@ main <- function() {
   cat(sprintf(
     paste0(
       "Saved PDF: %s\n",
+      "Input DE: %s\n",
       "Pathway: %s\n",
       "Title: %s\n",
+      "Ranked Entrez IDs: %d\n",
       "Genes in ranked universe: %d\n",
       "ES: %.6f | NES: %.3f | NOM p-val: %s\n"
     ),
     normalizePath(output, winslash = "/", mustWork = TRUE),
-    pathway_id,
+    deg_file,
+    go_id,
     title,
+    length(stats),
     length(running$hit_ranks),
     running$es,
     as.numeric(chosen_res$NES),
