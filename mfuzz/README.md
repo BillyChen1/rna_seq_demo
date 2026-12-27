@@ -24,6 +24,7 @@ mfuzz/
   04_enrich.R
   input/
     samples.csv
+    samples.example.csv
     tx2gene.csv
     quant/
       Hnormal-1/quant.sf
@@ -34,7 +35,10 @@ mfuzz/
   tests/check.R         离线接口测试
 ```
 
-**迁移时请连同 input 一起复制。** Git 忽略了本机定量目录、映射表、library 和 runs。仅复制 Git 管理的文件时，需另行提供定量和映射表，并安装 R 包。本模块不依赖项目根目录中的旧流程目录。
+Git 管理 `input/samples.csv`、`input/samples.example.csv` 和
+`input/tx2gene.csv`，忽略本机定量目录 `input/quant/`、`library/` 和 `runs/`。
+仅复制 Git 管理的文件时，需另行提供定量文件并安装 R 包。本模块不依赖项目
+根目录中的旧流程目录。
 
 ## 更换数据
 
@@ -42,6 +46,9 @@ mfuzz/
 2. 将各样本的 `quant.sf` 放入 `input/quant/<sample>/`。保留 Salmon 原始制表符格式和五列 Name、Length、EffectiveLength、TPM、NumReads。所有样本使用同一参考转录本。
 3. 放入 `input/tx2gene.csv`，第一行为表头，前两列依次为转录本 ID 和基因 ID。每个转录本一行，保留参考注释的版本号。当前使用小鼠 GRCm39，转录本如 `ENSMUST00000193812.2`，基因如 `ENSMUSG00000102693.2`。
 4. 在配置中修改组名、物种、标题和结果目录，运行 `--check` 核对比较方向。
+
+[input/samples.example.csv](input/samples.example.csv) 是三个有序分组的最小
+格式模板，可复制后修改为实际样本；实际表需要与配置中的 `stages` 对应。
 
 如果已有定量文件分散在不同位置，可在样本表增加可选的 `file` 列直接引用文件。该列允许绝对路径，或相对于**样本表所在目录**的路径。空值沿用默认规则。例如，以下两行分别采用默认和自定义路径，完整样本表仍需包含三个组。
 
