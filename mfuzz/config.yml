@@ -1,0 +1,36 @@
+# 相对路径以本配置文件所在目录为准。样本表中的 file 列相对于样本表。
+paths:
+  samples: input/samples.csv
+  quant_dir: input/quant
+  tx2gene: input/tx2gene.csv
+  output: runs/default
+  bulk_reference: null  # 可选，填 ../output 时复核已有 bulk 差异表
+
+# 后一阶段相对前一阶段，自动生成全部三个两两比较。
+stages: [normal, caries, pulpitis]
+species:
+  orgdb: org.Mm.eg.db
+  kegg_organism: mmu
+
+differential:
+  min_replicates: 2
+  min_count_per_sample: 1.5  # 保留总计数 >= 此值 × 本次比较样本数
+  fold_change: 1.5          # 原始倍数，内部取 log2
+  pvalue: 0.05              # 原始 P 值
+
+clustering:
+  centers: 4                # 4 簇按峰、谷、升、降重排，其他簇数保留模型顺序
+  seed: 2026
+  iter_max: 500
+
+plotting:
+  dataset: Mouse dental pulp
+  title: Expression profiles across dental pulp stages
+  show_categories: 10
+
+enrichment:
+  go_pvalue: 1
+  go_qvalue: 0.2
+  kegg_pvalue: 1
+  kegg_qvalue: 1
+  proxy_retry: "http://127.0.0.1:7897"  # 本机 KEGG 连接失败时重试，设为 null 可关闭

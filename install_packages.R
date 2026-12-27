@@ -1,7 +1,7 @@
 # ==============================================================================
 # RNA-seq Analysis Pipeline - Dependency Installation
 # ==============================================================================
-# Run this script before the pipeline (00 -> 01 -> 02 -> 03 -> 04).
+# Install dependencies for the bulk RNA-seq and standalone Mfuzz workflows.
 # Re-running is safe: installed packages are skipped.
 #
 # Official repositories only:
@@ -129,12 +129,18 @@ cran_core <- c(
   "FactoMineR",       # PCA
   "factoextra",       # PCA visualization
   "yaml",             # Config file parsing
+  "e1071",            # Fuzzy c-means used by Mfuzz
+  "venn",             # Three- and six-set overlap diagrams
   "export"            # Export graphs to PPT/PDF
 )
 
 bioc_core <- c(
   "tximport",         # Salmon quant import
   "DESeq2",           # Differential expression analysis
+  "Biobase",          # ExpressionSet and expression matrices
+  "tkWidgets",        # Imported by Mfuzz even for non-interactive runs
+  "Mfuzz",            # Fuzzy clustering of group expression profiles
+  "GO.db",            # GO annotation for per-cluster enrichment
   "clusterProfiler",  # Enrichment analysis
   "AnnotationDbi",    # Annotation mapping
   "org.Mm.eg.db",     # Mouse gene annotation
@@ -161,8 +167,8 @@ cran_extra <- c(
 # createKEGGdb is not available from CRAN or Bioconductor 3.21, so it is not
 # included here. Every package listed below is available from Bioconductor 3.21.
 bioc_extra <- c(
-  "Biobase", "IRanges", "GenomeInfoDbData",
-  "DO.db", "GO.db", "fgsea", "gridGraphics",
+  "IRanges", "GenomeInfoDbData",
+  "DO.db", "fgsea", "gridGraphics",
   "GEOquery", "hugene10sttranscriptcluster.db",
   "pathview", "BiocParallel",
   "impute", "hgu133plus2.db", "ensembldb",
@@ -254,6 +260,12 @@ critical <- unique(c(cran_core, bioc_core))
 # ------------------------------------------------------------------------------
 # 6. Verify every package can be loaded; fail loudly if anything is missing
 # ------------------------------------------------------------------------------
+# These capabilities come with R, not from CRAN or Bioconductor.
+mfuzz_caps <- capabilities(c("tcltk", "cairo", "png"))
+if (!all(mfuzz_caps)) {
+  warning("Mfuzz clustering or graphics may fail. Missing R capabilities: ",
+          paste(names(mfuzz_caps)[!mfuzz_caps], collapse = ", "), call. = FALSE)
+}
 all_packages <- unique(c(cran_core, bioc_core, cran_extra, bioc_extra))
 loadable <- vapply(all_packages, requireNamespace, logical(1), quietly = TRUE)
 missing <- all_packages[!loadable]

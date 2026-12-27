@@ -1,0 +1,8 @@
+/results/
+/library/*
+!/library/.gitkeep
+/runs/*
+!/runs/.gitkeep
+/input/quant/*
+!/input/quant/.gitkeep
+/input/tx2gene.csv
