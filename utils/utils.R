@@ -3,7 +3,7 @@
 # =============================================================================
 # This file provides reusable functions used across the pipeline scripts.
 # Source this file at the beginning of each script:
-#   source("R/utils.R")
+#   source("utils/utils.R")
 # =============================================================================
 
 library(yaml)
@@ -32,6 +32,48 @@ load_config <- function(project = NULL) {
   }
 
   return(config)
+}
+
+
+#' Get a categorized output directory for a pipeline stage
+#'
+#' Pipeline results are stored under output/<project>/<stage>/. The directory
+#' is created on demand when create = TRUE.
+#'
+#' @param config Configuration list returned by load_config().
+#' @param stage One of "qc", "deseq2", "volcano", "heatmap", "enrich", "gsea".
+#' @param create Logical; create the directory if it does not exist.
+#' @return Path to the stage output directory.
+get_stage_output_dir <- function(config, stage, create = TRUE) {
+  stage_dirs <- c(
+    qc = "qc",
+    deseq2 = "deseq2",
+    volcano = "volcano",
+    heatmap = "heatmap",
+    enrich = "enrich",
+    gsea = "gsea"
+  )
+
+  stage <- tolower(stage)
+  if (length(stage) != 1L || !stage %in% names(stage_dirs)) {
+    stop(
+      "Unknown pipeline stage: ", paste(stage, collapse = ", "),
+      ". Expected one of: ", paste(names(stage_dirs), collapse = ", "), ".",
+      call. = FALSE
+    )
+  }
+
+  base_dir <- sub("[/\\\\]+$", "", config$paths$base_dir)
+  stage_dir <- file.path(base_dir, unname(stage_dirs[[stage]]))
+
+  if (isTRUE(create) && !dir.exists(stage_dir)) {
+    dir.create(stage_dir, recursive = TRUE, showWarnings = FALSE)
+    if (!dir.exists(stage_dir)) {
+      stop("Cannot create output directory: ", stage_dir, call. = FALSE)
+    }
+  }
+
+  stage_dir
 }
 
 

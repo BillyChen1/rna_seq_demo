@@ -4,14 +4,15 @@
 # Run the complete RNA-seq pipeline in order: 00 -> 05
 # =============================================================================
 # Usage (from any directory, if Rscript is on PATH):
-#   Rscript /path/to/run_all.R
+#   Rscript /path/to/bulk_rna_seq/run_all.R
 #
 # Or from an RStudio console in the project:
-#   source("run_all.R")
+#   source("bulk_rna_seq/run_all.R")
 #
 # Each stage runs in a fresh R process so objects and options from one stage do
 # not affect the next. The runner stops at the first failing stage and writes
-# separate logs under output/logs/run_<timestamp>/.
+# separate logs under output/logs/run_<timestamp>/. Analysis results are
+# written to output/<project>/{qc,deseq2,volcano,heatmap,enrich,gsea}/.
 # =============================================================================
 
 pipeline_scripts <- c(
@@ -30,20 +31,37 @@ get_project_root <- function() {
 
   if (length(file_arg) > 0L) {
     script_path <- sub("^--file=", "", file_arg[[1L]])
-    return(dirname(normalizePath(script_path, winslash = "/", mustWork = TRUE)))
+    script_dir <- dirname(
+      normalizePath(script_path, winslash = "/", mustWork = TRUE)
+    )
+  } else {
+    # When sourced from RStudio, use the sourced file's directory if available.
+    sourced_file <- tryCatch(
+      get("ofile", envir = parent.frame(), inherits = TRUE),
+      error = function(e) NULL
+    )
+    if (is.character(sourced_file) && length(sourced_file) == 1L &&
+        nzchar(sourced_file)) {
+      script_dir <- dirname(
+        normalizePath(sourced_file, winslash = "/", mustWork = TRUE)
+      )
+    } else {
+      script_dir <- normalizePath(getwd(), winslash = "/", mustWork = TRUE)
+    }
   }
 
-  # When sourced from RStudio, use the sourced file's directory if available.
-  sourced_file <- tryCatch(
-    get("ofile", envir = parent.frame(), inherits = TRUE),
-    error = function(e) NULL
+  candidates <- unique(c(dirname(script_dir), script_dir, getwd()))
+  for (candidate in candidates) {
+    if (file.exists(file.path(candidate, "config", "config.yml")) &&
+        dir.exists(file.path(candidate, "bulk_rna_seq"))) {
+      return(normalizePath(candidate, winslash = "/", mustWork = TRUE))
+    }
+  }
+
+  stop(
+    "Cannot locate the project root containing bulk_rna_seq/ and config/config.yml.",
+    call. = FALSE
   )
-  if (is.character(sourced_file) && length(sourced_file) == 1L &&
-      nzchar(sourced_file)) {
-    return(dirname(normalizePath(sourced_file, winslash = "/", mustWork = TRUE)))
-  }
-
-  normalizePath(getwd(), winslash = "/", mustWork = TRUE)
 }
 
 
@@ -84,7 +102,7 @@ run_pipeline <- function() {
   project_root <- get_project_root()
   rscript <- find_rscript()
 
-  script_paths <- file.path(project_root, pipeline_scripts)
+  script_paths <- file.path(project_root, "bulk_rna_seq", pipeline_scripts)
   missing_scripts <- pipeline_scripts[!file.exists(script_paths)]
   if (length(missing_scripts) > 0L) {
     stop(
@@ -123,6 +141,7 @@ run_pipeline <- function() {
 
   for (i in seq_along(pipeline_scripts)) {
     script <- pipeline_scripts[[i]]
+    script_path <- script_paths[[i]]
     log_file <- file.path(
       log_dir,
       paste0(tools::file_path_sans_ext(script), ".log")
@@ -139,7 +158,7 @@ run_pipeline <- function() {
       suppressWarnings(
         system2(
           rscript,
-          args = c("--no-save", "--no-restore", shQuote(script)),
+          args = c("--no-save", "--no-restore", shQuote(script_path)),
           stdout = TRUE,
           stderr = TRUE
         )

@@ -6,19 +6,42 @@
 ### Entrez GMT file, or MSigDB through msigdbr.
 ###
 ### Input:
-###   - output/{project}/DEseq2_final_diffRes.Rdata  (from step 01)
+###   - output/{project}/deseq2/DEseq2_final_diffRes.Rdata  (from step 01)
 ###   - config/config.yml: gsea section
 ###
 ### Output:
-###   - output/{project}/gsea_entrez_ranking.csv
-###   - output/{project}/gsea_results.csv, gsea_significant.csv
-###   - output/{project}/gsea_results.Rdata
-###   - output/{project}/gsea_top_pathways.png/.pdf
-###   - output/{project}/gsea_enrichment_*.png/.pdf
-###   - output/{project}/gsea_session_info.txt
+###   - output/{project}/gsea/gsea_entrez_ranking.csv
+###   - output/{project}/gsea/gsea_results.csv, gsea_significant.csv
+###   - output/{project}/gsea/gsea_results.Rdata
+###   - output/{project}/gsea/gsea_top_pathways.png/.pdf
+###   - output/{project}/gsea/gsea_enrichment_*.png/.pdf
+###   - output/{project}/gsea/gsea_session_info.txt
 ### =============================================================================
 
 rm(list = ls())
+
+# Work from the project root so config and utility paths always resolve.
+local({
+  script_file <- sub(
+    "^--file=", "",
+    grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
+  )
+  if (length(script_file) == 0L) {
+    script_file <- tryCatch(
+      get("ofile", envir = parent.frame(), inherits = TRUE),
+      error = function(e) ""
+    )
+  }
+  if (length(script_file) == 1L && nzchar(script_file)) {
+    script_dir <- dirname(
+      normalizePath(script_file, winslash = "/", mustWork = TRUE)
+    )
+    project_root <- dirname(script_dir)
+    if (file.exists(file.path(project_root, "config", "config.yml"))) {
+      setwd(project_root)
+    }
+  }
+})
 
 suppressPackageStartupMessages({
   library(fgsea)
@@ -31,8 +54,9 @@ suppressPackageStartupMessages({
 source("utils/utils.R")
 config <- load_config()
 
-base_dir <- config$paths$base_dir
-gsea_cfg <- config$gsea
+deseq2_dir <- get_stage_output_dir(config, "deseq2", create = FALSE)
+gsea_dir   <- get_stage_output_dir(config, "gsea")
+gsea_cfg   <- config$gsea
 
 if (is.null(gsea_cfg)) {
   stop("Missing 'gsea' section in config/config.yml.", call. = FALSE)
@@ -99,8 +123,8 @@ build_entrez_ranking <- function(diff_res, gene_col, stat_col,
   )
 }
 
-check_files_exist(file.path(base_dir, "DEseq2_final_diffRes.Rdata"))
-load(file.path(base_dir, "DEseq2_final_diffRes.Rdata"))
+check_files_exist(file.path(deseq2_dir, "DEseq2_final_diffRes.Rdata"))
+load(file.path(deseq2_dir, "DEseq2_final_diffRes.Rdata"))
 
 ranking_cfg <- gsea_cfg$ranking
 ranking <- build_entrez_ranking(
@@ -456,18 +480,18 @@ gsea_export$leadingEdge <- vapply(
 
 write.csv(
   ranking_table,
-  file = file.path(base_dir, "gsea_entrez_ranking.csv"),
+  file = file.path(gsea_dir, "gsea_entrez_ranking.csv"),
   row.names = FALSE
 )
 write.csv(
   gsea_export,
-  file = file.path(base_dir, "gsea_results.csv"),
+  file = file.path(gsea_dir, "gsea_results.csv"),
   row.names = FALSE,
   na = ""
 )
 write.csv(
   gsea_export[gsea_export$significant, , drop = FALSE],
-  file = file.path(base_dir, "gsea_significant.csv"),
+  file = file.path(gsea_dir, "gsea_significant.csv"),
   row.names = FALSE,
   na = ""
 )
@@ -477,7 +501,7 @@ save(
   gsea_res,
   gsea_export,
   ranking_table,
-  file = file.path(base_dir, "gsea_results.Rdata")
+  file = file.path(gsea_dir, "gsea_results.Rdata")
 )
 
 cat(
@@ -556,14 +580,14 @@ p_overview <- ggplot2::ggplot(
 
 save_ggplot_pair(
   plot = p_overview,
-  filename = file.path(base_dir, "gsea_top_pathways.png"),
+  filename = file.path(gsea_dir, "gsea_top_pathways.png"),
   width = 12,
   height = max(5, 0.55 * top_n + 2)
 )
 
 old_enrichment_plots <- c(
-  Sys.glob(file.path(base_dir, "gsea_enrichment_*.png")),
-  Sys.glob(file.path(base_dir, "gsea_enrichment_*.pdf"))
+  Sys.glob(file.path(gsea_dir, "gsea_enrichment_*.png")),
+  Sys.glob(file.path(gsea_dir, "gsea_enrichment_*.pdf"))
 )
 if (length(old_enrichment_plots) > 0) {
   unlink(old_enrichment_plots)
@@ -597,7 +621,7 @@ for (i in seq_len(n_enrichment_plots)) {
   save_ggplot_pair(
     plot = p_enrichment,
     filename = file.path(
-      base_dir,
+      gsea_dir,
       sprintf("gsea_enrichment_%02d_%s.png", i, safe_id)
     ),
     width = 9,
@@ -613,12 +637,12 @@ writeLines(
     paste("Ranking:", length(ranked_stats), "unique Entrez IDs"),
     paste("Parameters:", paste(capture.output(dput(param_cfg)), collapse = " "))
   ),
-  con = file.path(base_dir, "gsea_session_info.txt")
+  con = file.path(gsea_dir, "gsea_session_info.txt")
 )
 
 cat(
   sprintf(
     "[05] Saved GSEA results and plots to %s (top %d pathways)\n",
-    base_dir, top_n
+    gsea_dir, top_n
   )
 )

@@ -4,14 +4,14 @@
 # Change the 'project' field below to switch between projects.
 # All other paths and settings are derived from it.
 
-project: "pulpitis_vs_normal"   # <-- CHANGE THIS LINE ONLY to switch projects
+project: "caries_vs_normal"   # <-- CHANGE THIS LINE ONLY to switch projects
 
 # -----------------------------------------------------------------------------
 # Paths (derived from project name, usually no need to change manually)
 # -----------------------------------------------------------------------------
 paths:
-  base_dir: "output/pulpitis_vs_normal/"
-  salmon_dir: "salmon_out/pulpitis_vs_normal"
+  base_dir: "output/caries_vs_normal/"
+  salmon_dir: "salmon_out/caries_vs_normal"
   tx2gene: "data/tx2gene_grcm39.csv"
 
 # -----------------------------------------------------------------------------
@@ -21,7 +21,7 @@ groups:
   control: "control"        # Internal label for control group
   control_desc: "normal"        # Value in group_info.csv "desc" column for control
   treat: "treat"            # Internal label for treatment group
-  treat_desc: "pulpitis"         # Value in group_info.csv "desc" column for treatment
+  treat_desc: "caries"         # Value in group_info.csv "desc" column for treatment
 
 # -----------------------------------------------------------------------------
 # Analysis thresholds
@@ -57,7 +57,7 @@ gsea:
       ontology: "BP"               # BP, MF, or CC
       # [] means all terms in this ontology. To analyze one or more GO terms,
       # put their IDs here, e.g. ["GO:0006954"].
-      # IDs can be copied from output/{project}/go_up.csv or go_down.csv (ID column).
+      # IDs can be copied from output/{project}/enrich/go_up.csv or go_down.csv (ID column).
       term_ids: []
 
     gmt:

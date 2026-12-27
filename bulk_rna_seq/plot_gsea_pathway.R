@@ -6,9 +6,9 @@
 ### Reads the ranked Entrez statistics and GSEA objects saved by 05_gsea.R.
 ###
 ### Examples (run from the project root):
-###   Rscript plot_gsea_pathway.R --pathway GO:0002250
-###   Rscript plot_gsea_pathway.R --pathway "adaptive immune response"
-###   Rscript plot_gsea_pathway.R --pathway GO:0002250 --output figures/GO0002250.pdf
+###   Rscript bulk_rna_seq/plot_gsea_pathway.R --pathway GO:0002250
+###   Rscript bulk_rna_seq/plot_gsea_pathway.R --pathway "adaptive immune response"
+###   Rscript bulk_rna_seq/plot_gsea_pathway.R --pathway GO:0002250 --output figures/GO0002250.pdf
 ###   (a matching GO0002250.png is written alongside the PDF)
 ###
 ### Use --help to see all options.
@@ -22,14 +22,14 @@ print_usage <- function() {
   cat(
     paste0(
       "Usage:\n",
-      "  Rscript plot_gsea_pathway.R --pathway <GO ID or pathway name> [options]\n\n",
+      "  Rscript bulk_rna_seq/plot_gsea_pathway.R --pathway <GO ID or pathway name> [options]\n\n",
       "Required:\n",
       "  --pathway <value>       Exact GO/pathway ID, exact description, or unique text fragment\n\n",
       "Options:\n",
       "  --gsea-rdata <file>     GSEA Rdata from 05_gsea.R\n",
-      "                          Default: output/{project}/gsea_results.Rdata\n",
+      "                          Default: output/{project}/gsea/gsea_results.Rdata\n",
       "  --output <file.pdf>     Output PDF path; default PNG uses the same basename\n",
-      "                          Default: output/{project}/gsea_plot_<pathway>.pdf\n",
+      "                          Default: output/{project}/gsea/gsea_plot_<pathway>.pdf\n",
       "  --output-png <file.png> Optional custom PNG path\n",
       "  --title <text>          Override the automatic figure title\n",
       "  --width <inches>        PDF width, default 7.5\n",
@@ -92,13 +92,28 @@ parse_cli <- function(args) {
   opts
 }
 
-find_script_root <- function() {
+find_project_root <- function() {
   file_arg <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
   if (length(file_arg) > 0) {
     script_path <- sub("^--file=", "", file_arg[[1]])
-    return(dirname(normalizePath(script_path, winslash = "/", mustWork = TRUE)))
+    script_dir <- dirname(
+      normalizePath(script_path, winslash = "/", mustWork = TRUE)
+    )
+  } else {
+    script_dir <- normalizePath(getwd(), winslash = "/", mustWork = TRUE)
   }
-  normalizePath(getwd(), winslash = "/", mustWork = TRUE)
+
+  candidates <- unique(c(dirname(script_dir), script_dir))
+  for (candidate in candidates) {
+    if (file.exists(file.path(candidate, "config", "config.yml"))) {
+      return(normalizePath(candidate, winslash = "/", mustWork = TRUE))
+    }
+  }
+
+  stopf(
+    "Project configuration not found. Run this script from the project root ",
+    "or via Rscript bulk_rna_seq/plot_gsea_pathway.R."
+  )
 }
 
 clean_pathway_id <- function(x) {
@@ -558,7 +573,7 @@ main <- function() {
     stopf("Please provide --pathway.")
   }
 
-  project_root <- find_script_root()
+  project_root <- find_project_root()
   config_path <- file.path(project_root, "config", "config.yml")
   if (!file.exists(config_path)) {
     stopf("Project configuration not found: ", config_path)
@@ -566,9 +581,10 @@ main <- function() {
   config <- yaml::read_yaml(config_path)
   project <- config$project
   project_dir <- file.path(project_root, "output", project)
+  gsea_dir <- file.path(project_dir, "gsea")
 
   gsea_rdata <- if (is.null(opts$gsea_rdata)) {
-    file.path(project_dir, "gsea_results.Rdata")
+    file.path(gsea_dir, "gsea_results.Rdata")
   } else {
     opts$gsea_rdata
   }
@@ -631,7 +647,7 @@ main <- function() {
 
   title <- make_plot_title(chosen_res, opts$title)
   output <- if (is.null(opts$output)) {
-    file.path(project_dir, paste0("gsea_plot_", clean_pathway_id(pathway_id), ".pdf"))
+    file.path(gsea_dir, paste0("gsea_plot_", clean_pathway_id(pathway_id), ".pdf"))
   } else {
     opts$output
   }
