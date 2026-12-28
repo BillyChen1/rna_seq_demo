@@ -37,6 +37,7 @@ significance_cutoff  <- significance_setting$cutoff
 plot_colors   <- config$plotting$heatmap_n_colors
 z_limit       <- config$plotting$heatmap_z_limit
 top_n         <- config$plotting$top_genes_heatmap
+show_top_symbols <- config$plotting$top_genes_show_symbols
 
 # Save a pheatmap object as matching high-resolution PNG and vector PDF files.
 save_heatmap_pair <- function(plot, filename, width = 8, height = 8, dpi = 300) {
@@ -90,11 +91,14 @@ annotation_colors <- list(group = stats::setNames(
 ))
 
 # Every displayed value is a row z-score clipped to [-z_limit, z_limit]. Use a
-# symmetric diverging scale so white is centred on zero and outliers cannot
-# flatten the colours of all remaining samples.
+# symmetric, saturated blue-white-red scale: white is centred on zero and the
+# deeper intermediate and endpoint colours keep moderate changes visible.
 centered_color_count <- if (plot_colors %% 2L == 0L) plot_colors + 1L else plot_colors
 heatmap_palette <- colorRampPalette(
-  c("#2166AC", "#FFFFFF", "#B2182B")
+  c(
+    "#053061", "#2166AC", "#4393C3", "#92C5DE", "#FFFFFF",
+    "#F4A582", "#D6604D", "#B2182B", "#67001F"
+  )
 )(centered_color_count)
 heatmap_breaks <- seq(-z_limit, z_limit, length.out = centered_color_count + 1L)
 legend_breaks <- seq(-z_limit, z_limit, length.out = 5L)
@@ -307,14 +311,18 @@ top_title <- sprintf(
   n_down_plotted,
   significance_metric
 )
-top_height <- max(8, min(36, 3 + 0.18 * top_gene_count))
+top_height <- if (show_top_symbols) {
+  max(8, min(36, 3 + 0.18 * top_gene_count))
+} else {
+  8
+}
 top_fontsize <- if (top_gene_count <= 60L) 10 else if (top_gene_count <= 120L) 8 else 6
 top_gaps_row <- if (n_up_plotted > 0L && n_down_plotted > 0L) n_up_plotted else NULL
 save_vst_heatmap(
   top_heatdata,
   "heatmap_topn.png",
   top_title,
-  show_rownames = TRUE,
+  show_rownames = show_top_symbols,
   cluster_rows = FALSE,
   gaps_row = top_gaps_row,
   height = top_height,

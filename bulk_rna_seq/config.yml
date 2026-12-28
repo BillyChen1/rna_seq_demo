@@ -4,25 +4,25 @@
 # 相对路径均以本配置文件所在目录为准。默认比较是 caries 相对 normal。
 # 切换比较时，请同时修改 paths.output 和 groups 的两个 *_desc 字段。
 
-project: "pulpitis_vs_caries"
+project: "caries_vs_normal"
 
 paths:
   samples: "input/samples.human.csv"
   quant_dir: "input/quant"
   tx2gene: "input/tx2gene_grch38.csv"
-  output: "runs/pulpitis_vs_caries"
+  output: "runs/caries_vs_normal"
 
 # sample,group 表中的分组名称。control_desc 为对照组，treat_desc 为处理组；
 # DESeq2 结果方向为 treat_desc 相对 control_desc。
 groups:
   control: "control"
-  control_desc: "caries"
+  control_desc: "normal"
   treat: "treat"
-  treat_desc: "pulpitis"
+  treat_desc: "caries"
 
 # 差异基因筛选与低表达过滤
 thresholds:
-  log2FC: 1.5               # 原始倍数阈值，代码内部取 log2
+  log2FC: 2               # 原始倍数阈值，代码内部取 log2
   pvalue_type: "padj"       # 差异基因判定指标：pvalue（原始 P）或 padj（BH 校正 P）
   pvalue: 0.05              # pvalue_type 为 pvalue 时使用的阈值（严格小于）
   padj: 0.05                # pvalue_type 为 padj 时使用的阈值（严格小于）
@@ -44,7 +44,7 @@ enrichment:
 
 # Step 05 preranked GSEA
 gsea:
-  enabled: true                       # false 时完整流程跳过步骤 05，不生成 gsea/ 结果
+  enabled: false                       # false 时完整流程跳过步骤 05，不生成 gsea/ 结果
   ranking:
     gene_id_column: "entrez"
     stat_column: "stat"
@@ -77,7 +77,8 @@ gsea:
 plotting:
   heatmap_n_colors: 50
   heatmap_z_limit: 2             # 热图按行 z-score 后的显示范围 [-limit, +limit]
-  top_genes_heatmap: 20          # Top 热图中上调、下调各取前 n 个显著基因
+  top_genes_heatmap: 50         # Top 热图中上调、下调各取前 n 个显著基因
+  top_genes_show_symbols: true    # Top 热图是否显示基因符号；n 较大时可设为 false
   show_categories: 10
   volcano_xlim: 10
   volcano_ylim: 10

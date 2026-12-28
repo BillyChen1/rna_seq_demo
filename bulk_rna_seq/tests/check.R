@@ -26,6 +26,7 @@ lines <- sub('^  tx2gene:.*$', '  tx2gene: "tx2gene.csv"', lines)
 lines <- sub('^  output:.*$', '  output: "runs/default"', lines)
 lines <- sub('^  control_desc:.*$', '  control_desc: "ctrl"', lines)
 lines <- sub('^  treat_desc:.*$', '  treat_desc: "case"', lines)
+lines <- sub('^  enabled:.*$', '  enabled: true', lines)
 writeLines(lines, config_file, useBytes = TRUE)
 
 cfg <- read_config(config_file)
@@ -45,7 +46,8 @@ stopifnot(
   isTRUE(cfg$gsea$enabled),
   cfg$gsea$parameters$padj_cutoff == 0.05,
   cfg$plotting$heatmap_z_limit == 2,
-  cfg$plotting$top_genes_heatmap == 20
+  cfg$plotting$top_genes_heatmap == 20,
+  isTRUE(cfg$plotting$top_genes_show_symbols)
 )
 
 write_case_config <- function(name, x) {
@@ -90,9 +92,24 @@ stopifnot(
 )
 legacy_plot_cfg <- read_config(write_case_config(
   "legacy-plot.yml",
-  lines[!grepl('^  heatmap_z_limit:', lines)]
+  lines[!grepl('^  (heatmap_z_limit|top_genes_show_symbols):', lines)]
 ))
-stopifnot(legacy_plot_cfg$plotting$heatmap_z_limit == 2)
+stopifnot(
+  legacy_plot_cfg$plotting$heatmap_z_limit == 2,
+  isTRUE(legacy_plot_cfg$plotting$top_genes_show_symbols)
+)
+no_symbols_cfg <- read_config(write_case_config(
+  "no-heatmap-symbols.yml",
+  sub('^  top_genes_show_symbols:.*$', '  top_genes_show_symbols: false', lines)
+))
+stopifnot(!no_symbols_cfg$plotting$top_genes_show_symbols)
+expect_error(
+  read_config(write_case_config(
+    "bad-heatmap-symbols.yml",
+    sub('^  top_genes_show_symbols:.*$', '  top_genes_show_symbols: "many"', lines)
+  )),
+  "plotting.top_genes_show_symbols"
+)
 
 legacy_gsea_cfg <- read_config(write_case_config(
   "legacy-gsea.yml",

@@ -75,7 +75,7 @@ $r = 'D:\APP_lab\R-4.5.0\bin\Rscript.exe'
 | `species` | DE 注释和富集共用的 OrgDb，以及 KEGG 物种代码 |
 | `enrichment` | GO、KEGG 的 P/q 阈值（默认 P < 0.05、q < 0.2），以及 KEGG 请求使用的可选代理 |
 | `gsea` | `enabled` 控制是否执行步骤 05（默认 `true`）；其余为排序字段、重复 Entrez 合并方法、基因集来源及 GSEA 参数 |
-| `plotting` | 热图色阶数量与 z-score 显示上限、Top 热图上下调各取基因数、富集图条目数和火山图坐标范围 |
+| `plotting` | 热图色阶数量与 z-score 显示上限、Top 热图上下调各取基因数及是否显示基因符号、富集图条目数和火山图坐标范围 |
 
 `input/samples.example.csv` 给出最小可复制模板；复制为本地样本表（例如
 `input/samples.csv`）后替换 `sample` 和 `group`，使两个 `group` 值分别匹配
@@ -228,8 +228,10 @@ KEGG 使用配置物种，两者默认均按 P < 0.05 且 q < 0.2 筛选富集�
 步骤 03 的两张热图均只使用 VST 矩阵：全部达标差异基因按行做 z-score、截断至
 `plotting.heatmap_z_limit` 并聚类行；Top 热图按选定的显著性指标在上下调中
 各取前 `plotting.top_genes_heatmap` 个基因（默认各 20 个），优先按显著性排序，
-显示唯一化的基因符号，不对行聚类以保留排名。两张图的样本均按对照组、处理组
-排序并在组间留空隙，顶部显示分组注释；蓝白红发散色阶以 0 为白色中心。
+不对行聚类以保留排名。`plotting.top_genes_show_symbols: true` 时显示唯一化的
+基因符号；Top N 很大时可设为 `false` 隐藏行名并保持 8 英寸图高。两张图的样本
+均按对照组、处理组排序并在组间留空隙，顶部显示分组注释；色阶使用深蓝—白—深红
+的对称发散配色，以 0 为白色中心。
 若没有基因达标或某些基因无法做行标准化，脚本会生成明确提示或跳过这些问题行。
 
 入口会优先加载模块内 `library/`。所需分析包包括 tximport、DESeq2、

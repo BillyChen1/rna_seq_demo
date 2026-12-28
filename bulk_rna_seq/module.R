@@ -115,6 +115,11 @@ read_config <- function(file) {
   plotting <- cfg$plotting
   # Configurations created before clipped z-score heatmaps omit this setting.
   if (is.null(plotting$heatmap_z_limit)) plotting$heatmap_z_limit <- 2
+  if (is.null(plotting$top_genes_show_symbols)) plotting$top_genes_show_symbols <- TRUE
+  check(is.logical(plotting$top_genes_show_symbols) &&
+          length(plotting$top_genes_show_symbols) == 1L &&
+          !is.na(plotting$top_genes_show_symbols),
+        "plotting.top_genes_show_symbols")
   for (key in c("heatmap_n_colors", "top_genes_heatmap", "show_categories",
                 "heatmap_z_limit", "volcano_xlim", "volcano_ylim")) {
     minimum <- switch(key, heatmap_n_colors = 2, heatmap_z_limit = 0.1, 1)
