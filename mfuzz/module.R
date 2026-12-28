@@ -33,7 +33,14 @@ read_settings <- function(file) {
   check(number(d$min_replicates, 2, integer = TRUE), "differential.min_replicates")
   check(number(d$min_count_per_sample, 0), "differential.min_count_per_sample")
   check(number(d$fold_change, 1), "differential.fold_change")
-  check(number(d$pvalue, 0, 1) && d$pvalue > 0, "differential.pvalue")
+  # Older configurations only define differential.pvalue and implicitly use it.
+  if (is.null(d$pvalue_type)) d$pvalue_type <- "pvalue"
+  check(string(d$pvalue_type) && d$pvalue_type %in% c("pvalue", "padj"),
+        "differential.pvalue_type")
+  if (is.null(d$padj) && d$pvalue_type == "pvalue") d$padj <- d$pvalue
+  for (key in c("pvalue", "padj"))
+    check(number(d[[key]], 0, 1) && d[[key]] > 0, paste0("differential.", key))
+  cfg$differential <- d
   for (key in c("centers", "seed", "iter_max"))
     check(number(cfg$clustering[[key]], if (key == "seed") 0 else 2, integer = TRUE),
           paste0("clustering.", key))
@@ -45,6 +52,18 @@ read_settings <- function(file) {
   proxy <- cfg$enrichment$proxy_retry
   check(is.null(proxy) || string(proxy), "enrichment.proxy_retry")
   cfg
+}
+
+get_significance_setting <- function(config) {
+  metric <- config$differential$pvalue_type
+  if (!is.character(metric) || length(metric) != 1L || is.na(metric) ||
+      !metric %in% c("pvalue", "padj"))
+    stop("Missing or invalid setting: differential.pvalue_type", call. = FALSE)
+  cutoff <- config$differential[[metric]]
+  if (!is.numeric(cutoff) || length(cutoff) != 1L || !is.finite(cutoff) ||
+      cutoff <= 0 || cutoff > 1)
+    stop("Missing or invalid setting: differential.", metric, call. = FALSE)
+  list(metric = metric, cutoff = cutoff)
 }
 
 make_contrasts <- function(stages) {
@@ -100,9 +119,32 @@ pair_metadata <- function(manifest, groups) {
 
 strip_gene_version <- function(ids) sub("\\.[0-9]+$", "", ids)
 
-classify_direction <- function(tab, lfc, alpha) {
-  ifelse(tab$pvalue < alpha & abs(tab$log2FoldChange) > lfc,
-         ifelse(tab$log2FoldChange > 0, "UP", "DOWN"), "NOT_SIGNIFICANT")
+classify_direction <- function(tab, lfc, alpha, metric = c("pvalue", "padj")) {
+  metric <- match.arg(metric)
+  up <- passes_significance(tab, lfc, alpha, metric = metric, direction = "up")
+  down <- passes_significance(tab, lfc, alpha, metric = metric, direction = "down")
+  out <- rep("NOT_SIGNIFICANT", nrow(tab))
+  out[up] <- "UP"
+  out[down] <- "DOWN"
+  out
+}
+
+passes_significance <- function(data, lfc, cutoff,
+                                metric = c("pvalue", "padj"),
+                                direction = c("both", "up", "down")) {
+  metric <- match.arg(metric)
+  direction <- match.arg(direction)
+  if (!"log2FoldChange" %in% names(data))
+    stop("DE results are missing column: log2FoldChange", call. = FALSE)
+  if (!metric %in% names(data))
+    stop("DE results are missing significance column: ", metric, call. = FALSE)
+  fc <- data$log2FoldChange
+  value <- data[[metric]]
+  if (!is.numeric(fc) || !is.numeric(value))
+    stop("DE fold change and significance columns must be numeric.", call. = FALSE)
+  valid <- is.finite(fc) & is.finite(value)
+  fc_pass <- switch(direction, both = abs(fc) > lfc, up = fc > lfc, down = fc < -lfc)
+  valid & value < cutoff & fc_pass
 }
 
 # Allow a fresh directory or the next step of a staged run, never replace existing results.

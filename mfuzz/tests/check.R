@@ -21,7 +21,50 @@ lines <- sub("^stages:.*", "stages: [A, A2, B]", lines)
 lines <- sub("^  centers:.*", "  centers: 3", lines)
 writeLines(lines, config_file, useBytes = TRUE)
 cfg <- read_settings(config_file)
-stopifnot(cfg$clustering$centers == 3, identical(cfg$stages, c("A", "A2", "B")))
+stopifnot(
+  cfg$clustering$centers == 3,
+  identical(cfg$stages, c("A", "A2", "B")),
+  identical(get_significance_setting(cfg), list(metric = "padj", cutoff = 0.05)),
+  cfg$differential$pvalue == 0.05,
+  cfg$differential$padj == 0.05,
+  cfg$enrichment$go_pvalue == 0.05,
+  cfg$enrichment$go_qvalue == 0.2,
+  cfg$enrichment$kegg_pvalue == 0.05,
+  cfg$enrichment$kegg_qvalue == 0.2
+)
+
+write_case_settings <- function(name, x) {
+  path <- file.path(case, name)
+  writeLines(x, path, useBytes = TRUE)
+  path
+}
+raw_cfg <- read_settings(write_case_settings(
+  "raw.yml", sub('^  pvalue_type:.*$', '  pvalue_type: "pvalue"', lines)
+))
+stopifnot(identical(get_significance_setting(raw_cfg), list(metric = "pvalue", cutoff = 0.05)))
+custom_cfg <- read_settings(write_case_settings(
+  "custom.yml", sub('^  padj:.*$', '  padj: 0.1', lines)
+))
+stopifnot(identical(get_significance_setting(custom_cfg), list(metric = "padj", cutoff = 0.1)))
+expect_error(
+  read_settings(write_case_settings(
+    "bad-metric.yml", sub('^  pvalue_type:.*$', '  pvalue_type: "fdr"', lines)
+  )),
+  "differential.pvalue_type"
+)
+expect_error(
+  read_settings(write_case_settings(
+    "bad-padj.yml", sub('^  padj:.*$', '  padj: 0', lines)
+  )),
+  "differential.padj"
+)
+legacy_cfg <- read_settings(write_case_settings(
+  "legacy.yml", lines[!grepl('^  (pvalue_type|padj):', lines)]
+))
+stopifnot(
+  identical(get_significance_setting(legacy_cfg), list(metric = "pvalue", cutoff = 0.05)),
+  legacy_cfg$differential$padj == legacy_cfg$differential$pvalue
+)
 dir.create(cfg$paths$quant_dir, recursive = TRUE)
 writeLines(c("tx_id,gene_id", "tx1,gene1.1"), cfg$paths$tx2gene)
 sheet <- data.frame(sample = sprintf("%02d", 1:6), group = rep(cfg$stages, each = 2), file = "")
@@ -52,6 +95,30 @@ stopifnot(identical(display_order(matrix(0, 3, 3)), 1:3),
           identical(classify_direction(data.frame(pvalue = c(.01,.01,.05,.02),
                     log2FoldChange = c(2,-2,2,1)), 1, .05),
                     c("UP","DOWN","NOT_SIGNIFICANT","NOT_SIGNIFICANT")))
+
+# Raw and adjusted P values choose different genes; NA and exact cutoffs are
+# always non-significant for the selected metric.
+toy <- data.frame(
+  log2FoldChange = c(2, 2, -2, 2, 2, 1, 2),
+  pvalue = c(0.01, 0.20, 0.01, NA, 0.01, 0.001, 0.05),
+  padj = c(0.01, 0.01, 0.20, 0.01, NA, 0.001, 0.05)
+)
+raw_direction <- classify_direction(toy, 1, 0.05, metric = "pvalue")
+padj_direction <- classify_direction(toy, 1, 0.05, metric = "padj")
+stopifnot(
+  identical(raw_direction, c("UP", "NOT_SIGNIFICANT", "DOWN", "NOT_SIGNIFICANT",
+                             "UP", "NOT_SIGNIFICANT", "NOT_SIGNIFICANT")),
+  identical(padj_direction, c("UP", "UP", "NOT_SIGNIFICANT", "UP",
+                              "NOT_SIGNIFICANT", "NOT_SIGNIFICANT", "NOT_SIGNIFICANT")),
+  !anyNA(raw_direction), !anyNA(padj_direction),
+  identical(which(passes_significance(
+    toy, 1, 0.05, metric = "padj", direction = "up"
+  )), c(1L, 2L, 4L))
+)
+expect_error(
+  classify_direction(toy[, c("log2FoldChange", "pvalue")], 1, .05, "padj"),
+  "missing significance column: padj"
+)
 
 # Record calls in place of all four step scripts. Only empty dummy cache files are used.
 steps <- c("01_deseq2.R","02_cluster.R","03_figures.R","04_enrich.R")

@@ -1,10 +1,12 @@
 # Reuse the exact pairwise fits. Use a single, consistently ordered TPM matrix.
 suppressPackageStartupMessages(library(Mfuzz))
 de <- readRDS(file.path(out, "de_input.rds"))
+significance_setting <- get_significance_setting(config)
 if (!identical(names(de$tabs), comparisons) ||
     !isTRUE(all.equal(de$lfc, log2(config$differential$fold_change))) ||
-    !isTRUE(all.equal(de$alpha, config$differential$pvalue)) ||
-    (!is.null(de$settings) && !identical(de$settings, de_settings)))
+    !identical(de$metric, significance_setting$metric) ||
+    !isTRUE(all.equal(de$cutoff, significance_setting$cutoff)) ||
+    !identical(de$settings, de_settings))
   stop("The DE cache does not match the configured contrasts, species or thresholds.")
 n_clusters <- config$clustering$centers
 iterations <- config$clustering$iter_max
@@ -78,7 +80,17 @@ for (k in seq_len(n_clusters)) save_table(result[result$cluster==k,],paste0("clu
 saveRDS(list(eset=es,fit=cl,display_to_original=mapping,m=m,seed=seed),
         file.path(out,"mfuzz_fit.rds"))
 fdr_union <- unique(unlist(lapply(de$tabs,function(x) x$gene_id[x$passes_padj])))
-save_table(data.frame(fold_change=2^de$lfc,pvalue=de$alpha,union_genes=length(ids),
-  padj_union=length(fdr_union),clustered=nrow(z),m=m,seed=seed), "summary.csv")
+save_table(data.frame(
+  fold_change = 2^de$lfc,
+  significance_metric = de$metric,
+  significance_cutoff = de$cutoff,
+  pvalue_cutoff = de$pvalue_cutoff,
+  padj_cutoff = de$padj_cutoff,
+  union_genes = length(ids),
+  padj_union = length(fdr_union),
+  clustered = nrow(z),
+  m = m,
+  seed = seed
+), "summary.csv")
 print(summary_tab)
 message("Union: ",length(ids),", adjusted union: ",length(fdr_union),", m: ",round(m,4))

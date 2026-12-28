@@ -3,7 +3,9 @@ suppressPackageStartupMessages(library(DESeq2))
 orgdb <- getExportedValue(config$species$orgdb, config$species$orgdb)
 threshold <- config$differential
 lfc <- log2(threshold$fold_change)
-alpha <- threshold$pvalue
+significance_setting <- get_significance_setting(config)
+significance_metric <- significance_setting$metric
+significance_cutoff <- significance_setting$cutoff
 txmap <- inputs$txmap
 manifest <- inputs$manifest
 samples <- inputs$samples
@@ -20,7 +22,14 @@ fit_pair <- function(pair) {
   dds <- DESeqDataSetFromTximport(txi, colData = meta, design = ~ group)
   dds <- dds[rowSums(counts(dds)) >= threshold$min_count_per_sample * ncol(dds), ]
   dds <- DESeq(dds, quiet = TRUE)
-  dd <- as.data.frame(results(dds, contrast = c("group","treat","control")))
+  # Tune DESeq2 independent filtering for the configured adjusted-P cutoff,
+  # even when clustering selects genes with the raw pvalue.
+  dd <- as.data.frame(results(
+    dds,
+    contrast = c("group", "treat", "control"),
+    alpha = threshold$padj,
+    pAdjustMethod = "BH"
+  ))
   tab <- data.frame(gene_id = strip_gene_version(rownames(dd)), dd, row.names = NULL)
   stopifnot(!anyDuplicated(tab$gene_id))
   for (col in c("SYMBOL","ENTREZID")) {
@@ -28,9 +37,19 @@ fit_pair <- function(pair) {
     tab[[nm]] <- unname(AnnotationDbi::mapIds(orgdb, keys = tab$gene_id,
       column = col, keytype = "ENSEMBL", multiVals = "first"))
   }
-  tab <- tab[complete.cases(tab), ]
-  tab$direction <- classify_direction(tab, lfc, alpha)
-  tab$passes_padj <- tab$padj < alpha & abs(tab$log2FoldChange) > lfc
+  # Retain rows whose padj is NA after independent filtering or outlier
+  # handling: raw-p mode must still be able to select them.
+  tab <- tab[
+    !is.na(tab$symbol) & nzchar(as.character(tab$symbol)) &
+      !is.na(tab$entrez) & nzchar(as.character(tab$entrez)),
+    ,
+    drop = FALSE
+  ]
+  tab$direction <- classify_direction(tab, lfc, significance_cutoff,
+                                      metric = significance_metric)
+  tab$passes_padj <- passes_significance(
+    tab, lfc, threshold$padj, metric = "padj"
+  )
   save_table(tab, paste0(pair, ".csv"))
   prior <- file.path(config$paths$bulk_reference, pair, "deseq2", "DEseq2_final_diffRes.csv")
   agrees <- NA
@@ -64,6 +83,18 @@ for (fit in fits) {
 }
 tpm <- tpm[,samples$name_list]
 tabs <- lapply(fits, "[[", "tab")
-saveRDS(list(tabs = tabs, samples = samples, tpm = tpm, lfc = lfc, alpha = alpha,
-             settings = de_settings),
-        file.path(out, "de_input.rds"))
+saveRDS(
+  list(
+    tabs = tabs,
+    samples = samples,
+    tpm = tpm,
+    lfc = lfc,
+    alpha = significance_cutoff,
+    metric = significance_metric,
+    cutoff = significance_cutoff,
+    pvalue_cutoff = threshold$pvalue,
+    padj_cutoff = threshold$padj,
+    settings = de_settings
+  ),
+  file.path(out, "de_input.rds")
+)

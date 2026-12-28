@@ -18,8 +18,9 @@ pair_plot <- function(name, w, h, draw) {
 label <- function(x,y,s,size=1,bold=FALSE,color=ink,align=0)
   text(x,y,s,cex=size,font=if(bold) 2 else 1,col=color,adj=c(align,0.5))
 total <- format(length(ids),big.mark=",")
-subtitle <- sprintf("%s    /    %s unique genes    /    P < %g, unadjusted    /    absolute log2 fold change > %.3f",
-                    config$plotting$dataset,total,de$alpha,de$lfc)
+significance_label <- if (identical(de$metric, "padj")) "BH-adjusted P" else "raw P"
+subtitle <- sprintf("%s    /    %s unique genes    /    %s < %g    /    absolute log2 fold change > %.3f",
+                    config$plotting$dataset,total,significance_label,de$cutoff,de$lfc)
 pair_labels <- vapply(contrasts_by_name, function(g) {
   paste0(toupper(substr(g[1], 1, 1)), substring(g[1], 2), " vs ", g[2])
 }, character(1))

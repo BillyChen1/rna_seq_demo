@@ -16,7 +16,9 @@ differential:
   min_replicates: 2
   min_count_per_sample: 1.5  # 保留总计数 >= 此值 × 本次比较样本数
   fold_change: 1.5          # 原始倍数，内部取 log2
-  pvalue: 0.05              # 原始 P 值
+  pvalue_type: "padj"       # 差异基因判定指标：pvalue（原始 P）或 padj（BH 校正 P）
+  pvalue: 0.05              # pvalue_type 为 pvalue 时使用的阈值（严格小于）
+  padj: 0.05                # pvalue_type 为 padj 时使用的阈值（严格小于）
 
 clustering:
   centers: 4                # 4 簇按峰、谷、升、降重排，其他簇数保留模型顺序
@@ -29,8 +31,8 @@ plotting:
   show_categories: 10
 
 enrichment:
-  go_pvalue: 1
+  go_pvalue: 0.05
   go_qvalue: 0.2
-  kegg_pvalue: 1
-  kegg_qvalue: 1
+  kegg_pvalue: 0.05
+  kegg_qvalue: 0.2
   proxy_retry: "http://127.0.0.1:7897"  # 本机 KEGG 连接失败时重试，设为 null 可关闭

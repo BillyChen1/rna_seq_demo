@@ -71,7 +71,7 @@ Hnormal-2,normal,other/Hnormal-2_quant/quant.sf
 | `paths.bulk_reference` | 默认为 null。设为 `../output` 可在本项目按比较名核对已有的 `deseq2/DEseq2_final_diffRes.csv`，缺少参考表时 matches_bulk 为 NA |
 | `stages` | 恰好三个有序组。按第二组相对第一组、第三组相对第一组、第三组相对第二组生成比较 |
 | `species.orgdb`、`species.kegg_organism` | DE 注释与富集共用 OrgDb，KEGG 使用对应物种代码。需支持 ENSEMBL、SYMBOL 和 ENTREZID |
-| `differential` | min_replicates 控制最少重复数，min_count_per_sample 控制总计数门槛，fold_change 填原始倍数，pvalue 填原始 P 阈值 |
+| `differential` | min_replicates 控制最少重复数，min_count_per_sample 控制总计数门槛，fold_change 填原始倍数；pvalue_type 选择 pvalue 或 padj，pvalue/padj 分别设置对应阈值 |
 | `clustering` | centers 控制簇数，seed 控制随机种子，iter_max 控制最大迭代次数 |
 | `plotting` | dataset、title 调整图中文字，show_categories 控制富集图展示条目数。建议用简短的英文标题及标签 |
 | `enrichment` | 分别设置 GO 和 KEGG 的 P、q 阈值。只有 KEGG 获取在线注释。连接失败时按 proxy_retry 重试，其他机器可改为 null |
@@ -102,7 +102,7 @@ Hnormal-2,normal,other/Hnormal-2_quant/quant.sf
 
 完整流程及差异分析要求输出目录为空或不存在。后两个模式可以接续上一步，检测到已有同阶段结果会停止。默认输出为 `runs/default/`。重复分析或失败后重试时，请指定新的 `paths.output`。复用缓存时只需把所需的输入文件复制到新输出目录。
 
-- 变更定量、映射、分组、差异阈值或注释库时应从差异分析重新开始。旧版 RDS 仅能核对比较名和部分阈值，使用前需自行确认原始数据来源。
+- 变更定量、映射、分组、差异阈值或注释库时应从差异分析重新开始。新版 `de_input.rds` 会保存所选指标、阈值和完整差异设置并由聚类步骤严格核对；不含这些字段的旧版缓存会被拒绝，需重新执行 `--de-only`。
 - 仅改变聚类或热图时，可复制 `de_input.rds`，依次执行绘图和富集。仅改变富集参数时可复制 `mfuzz_genes.csv`，要求包含唯一 gene_id、可映射的 symbol 和正整数 cluster。
 - 现有入口不直接接受单张 TPM 表或差异基因表。RStudio 中 `source("run_all.R")` 默认运行完整流程。只读检查可用以下写法。
 
@@ -115,11 +115,11 @@ local({
 
 ## 分析逻辑
 
-1. 默认 normal、caries、pulpitis 各 3 个独立样本。自动生成 caries_vs_normal、pulpitis_vs_normal、pulpitis_vs_caries。每个比较独立使用 tximport 与 DESeq2，设计为 `~ group`。转录本忽略首个竖线之后的文字，基因汇总后去版本号。保留总计数 ≥ 1.5 × 该次比较样本数的基因，去除统计量或注释缺失的行。
-2. 默认筛选原始 P < 0.05 且 |log2FC| > log2(1.5)，取三次比较上下调并集，以 Ensembl gene ID 去重。原始 P 未作多重检验校正，适合探索。另汇总各比较使用 padj 的数量与并集，不作跨比较联合校正。
+1. 默认 normal、caries、pulpitis 各 3 个独立样本。自动生成 caries_vs_normal、pulpitis_vs_normal、pulpitis_vs_caries。每个比较独立使用 tximport 与 DESeq2，设计为 `~ group`。转录本忽略首个竖线之后的文字，基因汇总后去版本号。保留总计数 ≥ 1.5 × 该次比较样本数的基因，去除注释缺失的行。DESeq2 结果使用 BH 方法计算 `padj`，独立过滤的 `alpha` 使用配置的 `differential.padj`；仅 `padj` 或统计量为 NA 的行仍保留，供原始 P 模式筛选。
+2. 默认筛选 BH 校正 `padj < 0.05` 且 |log2FC| > log2(1.5)；将 `differential.pvalue_type` 设为 `pvalue` 可改用原始 P 阈值，默认同样为 0.05。每次比较分别进行多重检验校正，再取三次比较上下调并集，以 Ensembl gene ID 去重，不跨比较联合校正。输出中的 `direction` 和聚类使用选定指标；`passes_padj` 始终按配置的 `padj` 阈值单独汇总，便于核对两种口径。
 3. 将各组 TPM 算术平均，去掉组均值无变化的基因，再按行标准化。组均值 TPM 是本项目对参考图的复现假设，三个阶段的连线不代表同一个体随访。
 4. 使用 Mfuzz 的 mestimate 估计模糊系数，默认 4 簇，种子 2026。4 簇按峰、谷、升、降模板重排编号，其余簇数保留模型编号，隶属度列、分簇文件和热图高度同步变化。基因按最大隶属度归类，保留全部隶属度。原始四簇来自参考图，未进行簇数择优检验。
-5. 按簇使用全部分配基因，SYMBOL 转 Entrez ID 后进行过度代表分析，使用数据库默认背景。GO 涵盖 BP、CC、MF，默认 P 阈值 1、q 阈值 0.2。KEGG 默认两个阈值均为 1。图中展示条目是否显著应查表中 p.adjust。
+5. 按簇使用全部分配基因，SYMBOL 转 Entrez ID 后进行过度代表分析，使用数据库默认背景。GO 涵盖 BP、CC、MF，KEGG 使用配置物种。两者默认均与 `clusterProfiler` 一致：富集 P < 0.05 且 q < 0.2；GO/KEGG 阈值可在 `enrichment` 中分别调整。图中展示条目是否显著应查表中 p.adjust。
 
 ## 安装与离线测试
 
@@ -145,7 +145,7 @@ capabilities(c("tcltk", "cairo", "png"))
 | 文件（位于 paths.output 下） | 内容 |
 | --- | --- |
 | caries_vs_normal.csv、pulpitis_vs_normal.csv、pulpitis_vs_caries.csv | 各次完整注释结果，含 direction 和 passes_padj |
-| deg_union.csv | 每个并集基因在三次比较的方向、倍数与 P 值，NA 表示未保留在该次注释结果中 |
+| deg_union.csv | 每个并集基因在三次比较的方向、倍数、原始 P 与 BH 校正 padj，NA 表示该统计量在该次结果中缺失 |
 | venn6.pdf、venn3.pdf | 上下调分开的六集合韦恩图、忽略方向的三集合韦恩图。均有同名 PNG |
 | venn6_regions.csv、venn3_regions.csv | 每个互斥区域的基因数。六位编码依次对应图中 A 至 F，1 表示属于该集合 |
 | union_sample_tpm.csv | 并集基因在各独立样本的 TPM |
@@ -154,6 +154,6 @@ capabilities(c("tcltk", "cairo", "png"))
 | cluster_centers.csv、mfuzz_fit.rds | 簇中心、原始簇编号、标准化 ExpressionSet 和 Mfuzz 模型 |
 | enrich/go_cluster_*.csv、enrich/kegg_cluster_*.csv | 每簇的 GO 和 KEGG 富集表，编号与热图一致。每张表附柱状图和气泡图，各有 PNG 和 PDF |
 | enrich_session.txt | 单独运行 `--enrich-only` 时记录的 R 和软件包版本 |
-| summary.csv、contrast_summary.csv、session_info.txt | 计数、阈值、模型参数、复现核对与 R 版本 |
+| summary.csv、contrast_summary.csv、session_info.txt | 所选显著性指标与阈值、padj 对照计数、模型参数、复现核对与 R 版本 |
 
 旧分析结果已清理，`runs/` 初始为空。重新运行后，基因总数、并集和簇形状应以当次输出为准。
