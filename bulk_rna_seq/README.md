@@ -71,11 +71,11 @@ $r = 'D:\APP_lab\R-4.5.0\bin\Rscript.exe'
 | `paths.tx2gene` | 转录本映射表，前两列为转录本 ID 和基因 ID |
 | `paths.output` | 结果根目录；其下按 `qc`、`deseq2` 等阶段分目录 |
 | `groups.control_desc`、`groups.treat_desc` | 样本表中对照组和处理组的 `group` 值；差异方向为处理组相对对照组 |
-| `thresholds` | QC 低表达过滤和差异基因筛选阈值；`log2FC` 填原始倍数 |
+| `thresholds` | QC 低表达过滤和差异基因筛选阈值；`pvalue_type` 选择 `pvalue` 或 `padj`，`log2FC` 填原始倍数 |
 | `species` | DE 注释和富集共用的 OrgDb，以及 KEGG 物种代码 |
-| `enrichment` | GO、KEGG 的 P/q 阈值，以及 KEGG 请求使用的可选代理 |
+| `enrichment` | GO、KEGG 的 P/q 阈值（默认 P < 0.05、q < 0.2），以及 KEGG 请求使用的可选代理 |
 | `gsea` | 排序字段、重复 Entrez 合并方法、基因集来源及 GSEA 参数 |
-| `plotting` | 热图色阶数量、候选基因数、富集图条目数和火山图坐标范围 |
+| `plotting` | 热图色阶数量与 z-score 显示上限、Top 热图上下调各取基因数、富集图条目数和火山图坐标范围 |
 
 `input/samples.example.csv` 给出最小可复制模板；复制为本地样本表（例如
 `input/samples.csv`）后替换 `sample` 和 `group`，使两个 `group` 值分别匹配
@@ -125,6 +125,29 @@ groups:
 解析。各基因集来源的输入格式见 [GSEA 基因集说明](docs/gene_sets.md)。
 `enrichment.proxy_retry` 设为 `null` 可在不经过本机代理的环境关闭代理。
 
+### 差异基因显著性口径
+
+`thresholds.pvalue_type` 统一决定火山图、热图和富集基因列表使用哪种显著性指标，
+可选 `pvalue`（DESeq2 原始 P 值）或 `padj`（Benjamini-Hochberg 校正后的 P 值）：
+
+```yaml
+thresholds:
+  log2FC: 1.5
+  pvalue_type: "padj"      # 改用原始 P 值时设为 "pvalue"
+  pvalue: 0.05             # pvalue_type 为 pvalue 时使用
+  padj: 0.05               # pvalue_type 为 padj 时使用
+```
+
+默认采用 `padj < 0.05` 且 `|log2FC| > log2(1.5)`，即 1.5 倍变化阈值；
+差异基因筛选和火山图阈值线均使用 `pvalue_type` 选中的指标，两个阈值都按严格
+小于比较。`pvalue` 与 `padj` 的阈值可分别调整，切换指标时不必改动数值。
+DESeq2 的独立过滤参数 `alpha` 使用 `thresholds.padj`，并使用 BH 方法计算
+`padj`。只设置了 `thresholds.pvalue` 的旧配置会继续按原始 P 值运行。
+
+富集分析的 P/q 阈值独立于差异基因筛选：GO 和 KEGG 默认均为
+`pvalueCutoff = 0.05`、`qvalueCutoff = 0.2`，与 `clusterProfiler` 默认值一致；
+GSEA 仍用 BH 校正后的通路 `padj < 0.05` 判定显著通路。
+
 ## 运行与保护已有结果
 
 在模块目录运行完整流程：
@@ -164,7 +187,7 @@ local({
 | `qc/` | `counts.Rdata`（含 counts、TPM、过滤矩阵、metadata、group_list、txi）、表达分布、样本距离、聚类、PCA、Top 500 热图和相关热图，均导出 PNG/PDF |
 | `deseq2/` | `exprSet_vst.Rdata`、`deseq2_pca.png/.pdf`、`DEseq2_final_diffRes.Rdata/.csv` |
 | `volcano/` | `volcano_basic`、`volcano_enhanced`、`volcano_md` 的 PNG/PDF |
-| `heatmap/` | 全部显著基因、上下调各前 N 个基因的 VST 热图，以及候选基因 TPM 热图，均导出 PNG/PDF |
+| `heatmap/` | `heatmap_all_genes`（全部达标差异基因的 VST 行 z-score 聚类总览）与 `heatmap_topn`（上下调各前 N 个显著基因的 VST 行 z-score 符号热图），均导出 PNG/PDF |
 | `enrich/` | `go_up/down.csv`、`kegg_up/down.csv` 及对应柱状图、气泡图 PNG/PDF |
 | `gsea/` | Entrez 排序、完整与显著 GSEA 表、`gsea_results.Rdata`、总览图、单通路富集图及会话信息 |
 | `logs/` | 仅完整入口生成的六阶段运行日志 |
@@ -180,10 +203,18 @@ local({
 
 各步骤保持原 bulk 流程口径：Salmon 经 tximport 汇总；QC 保留 count 高于
 `low_expression` 的样本数达到 `min_replicates` 的基因；DESeq2 设计为
-`~group`，保留总计数大于等于 `1.5 × 样本数` 的基因；按 `log2FC` 与
-`pvalue` 划分上下调；GO 使用全部本体，KEGG 使用配置物种；GSEA 默认用
-Wald `stat` 对 Entrez ID 排序并从本机 OrgDb 构建 GO 基因集。默认阈值与历史
-配置一致。
+`~group`，保留总计数大于等于 `1.5 × 样本数` 的基因；按 `log2FC` 与配置选定的
+`pvalue` 或 `padj` 划分上下调，默认使用 `padj < 0.05`；GO 使用全部本体，
+KEGG 使用配置物种，两者默认均按 P < 0.05 且 q < 0.2 筛选富集条目；GSEA
+默认用 Wald `stat` 对 Entrez ID 排序并从本机 OrgDb 构建 GO 基因集，以通路
+`padj < 0.05` 判定显著性。
+
+步骤 03 的两张热图均只使用 VST 矩阵：全部达标差异基因按行做 z-score、截断至
+`plotting.heatmap_z_limit` 并聚类行；Top 热图按选定的显著性指标在上下调中
+各取前 `plotting.top_genes_heatmap` 个基因（默认各 20 个），优先按显著性排序，
+显示唯一化的基因符号，不对行聚类以保留排名。两张图的样本均按对照组、处理组
+排序并在组间留空隙，顶部显示分组注释；蓝白红发散色阶以 0 为白色中心。
+若没有基因达标或某些基因无法做行标准化，脚本会生成明确提示或跳过这些问题行。
 
 入口会优先加载模块内 `library/`。所需分析包包括 tximport、DESeq2、
 AnnotationDbi、org.Mm.eg.db、ggplot2、ggrepel、pheatmap、FactoMineR、

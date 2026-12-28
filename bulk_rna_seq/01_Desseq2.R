@@ -9,7 +9,7 @@
 ###   - paths.output/qc/counts.Rdata  (from step 00)
 ###
 ### Output:
-###   - paths.output/deseq2/exprSet_vst.Rdata      (VST-normalized expression matrix)
+###   - paths.output/deseq2/exprSet_vst.Rdata      (VST matrix and sample metadata)
 ###   - paths.output/deseq2/deseq2_pca.png/.pdf    (PCA of VST expression)
 ###   - paths.output/deseq2/DEseq2_final_diffRes.Rdata (annotated DE results)
 ###   - paths.output/deseq2/DEseq2_final_diffRes.csv   (annotated DE results)
@@ -83,7 +83,7 @@ save_ggplot_pair(
 
 # Export VST-normalized expression matrix for downstream use (e.g., heatmaps)
 exprSet_vst <- as.data.frame(assay(vsd))
-save(exprSet_vst, file = file.path(deseq2_dir, "exprSet_vst.Rdata"))
+save(exprSet_vst, metadata, file = file.path(deseq2_dir, "exprSet_vst.Rdata"))
 cat("[01] exprSet_vst.Rdata saved to", deseq2_dir, "\n")
 
 # =============================================================================
@@ -93,9 +93,17 @@ cat("[01] exprSet_vst.Rdata saved to", deseq2_dir, "\n")
 dds <- DESeq(dds)
 resultsNames(dds)
 
-# Define contrast: treatment vs control
+# Define contrast: treatment vs control. DESeq2 uses alpha only to optimize
+# independent filtering; it does not change the BH-adjusted P values. Use the
+# configured padj cutoff so filtering is tuned for the reported FDR threshold,
+# even when downstream DEG selection uses the raw pvalue.
 contrast <- c("group", treat, control)
-dd <- results(dds, contrast = contrast)
+dd <- results(
+  dds,
+  contrast = contrast,
+  alpha = config$thresholds$padj,
+  pAdjustMethod = "BH"
+)
 
 # =============================================================================
 # 4. Annotate results with gene symbols and Entrez IDs
@@ -125,8 +133,15 @@ diff_res$entrez <- mapIds(
   multiVals = "first"
 )
 
-# Remove rows with missing symbols or entrez
-diff_res <- na.omit(diff_res)
+# Remove rows without annotation, but retain NA padj values. DESeq2 may set
+# padj to NA after independent filtering or outlier handling; those genes can
+# still be selected when thresholds.pvalue_type is set to "pvalue".
+diff_res <- diff_res[
+  !is.na(diff_res$symbol) & nzchar(as.character(diff_res$symbol)) &
+    !is.na(diff_res$entrez) & nzchar(as.character(diff_res$entrez)),
+  ,
+  drop = FALSE
+]
 
 # =============================================================================
 # 5. Save final results

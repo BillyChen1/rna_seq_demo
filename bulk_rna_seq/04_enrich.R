@@ -39,7 +39,9 @@ orgdb <- getExportedValue(orgdb_name, orgdb_name)
 deseq2_dir    <- get_stage_output_dir(config, "deseq2", create = FALSE)
 enrich_dir    <- get_stage_output_dir(config, "enrich")
 log2FC_cutoff <- log(config$thresholds$log2FC, 2)
-pvalue_cutoff <- config$thresholds$pvalue
+significance_setting <- get_significance_setting(config)
+significance_metric  <- significance_setting$metric
+significance_cutoff  <- significance_setting$cutoff
 kegg_org      <- config$species$kegg_organism
 enrichment_cfg <- config$enrichment
 
@@ -58,8 +60,6 @@ save_enrichment_plot <- function(plot, filename, width = 10, height = 7, dpi = 3
 # Load differential expression results
 check_files_exist(file.path(deseq2_dir, "DEseq2_final_diffRes.Rdata"))
 load(file.path(deseq2_dir, "DEseq2_final_diffRes.Rdata"))
-
-diff_res <- na.omit(diff_res)
 
 # =============================================================================
 # Enrichment Analysis Functions
@@ -138,8 +138,20 @@ perform_GO_analysis <- function(diffgene, org_db, pvalue_cutoff, qvalue_cutoff) 
 # Extract up- and down-regulated genes using utility functions
 # =============================================================================
 
-diffgene_up <- get_direction_genes(diff_res, log2FC_cutoff, pvalue_cutoff, "up")
-diffgene_down <- get_direction_genes(diff_res, log2FC_cutoff, pvalue_cutoff, "down")
+diffgene_up <- get_direction_genes(
+  diff_res,
+  log2FC_cutoff,
+  significance_cutoff,
+  direction = "up",
+  metric = significance_metric
+)
+diffgene_down <- get_direction_genes(
+  diff_res,
+  log2FC_cutoff,
+  significance_cutoff,
+  direction = "down",
+  metric = significance_metric
+)
 
 cat("[04] Up genes:", nrow(diffgene_up), "| Down genes:", nrow(diffgene_down), "\n")
 

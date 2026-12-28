@@ -33,6 +33,104 @@ stopifnot(normalizePath(cfg$paths$samples, winslash = "/", mustWork = FALSE) ==
             normalizePath(file.path(case, "samples.csv"), winslash = "/", mustWork = FALSE),
           cfg$groups$control_desc == "ctrl", cfg$groups$treat_desc == "case")
 
+# Defaults and the pvalue/padj selection interface.
+stopifnot(
+  identical(get_significance_setting(cfg), list(metric = "padj", cutoff = 0.05)),
+  cfg$thresholds$pvalue == 0.05,
+  cfg$thresholds$padj == 0.05,
+  cfg$enrichment$go_pvalue == 0.05,
+  cfg$enrichment$go_qvalue == 0.2,
+  cfg$enrichment$kegg_pvalue == 0.05,
+  cfg$enrichment$kegg_qvalue == 0.2,
+  cfg$gsea$parameters$padj_cutoff == 0.05,
+  cfg$plotting$heatmap_z_limit == 2,
+  cfg$plotting$top_genes_heatmap == 20
+)
+
+write_case_config <- function(name, x) {
+  path <- file.path(case, name)
+  writeLines(x, path, useBytes = TRUE)
+  path
+}
+
+raw_cfg <- read_config(write_case_config(
+  "raw.yml", sub('^  pvalue_type:.*$', '  pvalue_type: "pvalue"', lines)
+))
+stopifnot(identical(get_significance_setting(raw_cfg), list(metric = "pvalue", cutoff = 0.05)))
+
+custom_cfg <- read_config(write_case_config(
+  "custom-thresholds.yml",
+  sub('^  padj:.*$', '  padj: 0.1', lines)
+))
+stopifnot(identical(get_significance_setting(custom_cfg), list(metric = "padj", cutoff = 0.1)))
+
+expect_error(
+  read_config(write_case_config(
+    "bad-metric.yml",
+    sub('^  pvalue_type:.*$', '  pvalue_type: "fdr"', lines)
+  )),
+  "thresholds.pvalue_type"
+)
+expect_error(
+  read_config(write_case_config(
+    "bad-padj.yml",
+    sub('^  padj:.*$', '  padj: 0', lines)
+  )),
+  "thresholds.padj"
+)
+
+legacy_cfg <- read_config(write_case_config(
+  "legacy.yml",
+  lines[!grepl('^  (pvalue_type|padj):', lines)]
+))
+stopifnot(
+  identical(get_significance_setting(legacy_cfg), list(metric = "pvalue", cutoff = 0.05)),
+  legacy_cfg$thresholds$padj == legacy_cfg$thresholds$pvalue
+)
+legacy_plot_cfg <- read_config(write_case_config(
+  "legacy-plot.yml",
+  lines[!grepl('^  heatmap_z_limit:', lines)]
+))
+stopifnot(legacy_plot_cfg$plotting$heatmap_z_limit == 2)
+
+# Raw p and adjusted p select different genes; NA and exact-boundary values
+# must never be treated as significant.
+toy <- data.frame(
+  gene_id = paste0("g", seq_len(10)),
+  symbol = c("g1", "g2", "g3", "g4", "g5", "g6", "", "g8", "g9", "g10"),
+  log2FoldChange = c(2, 2, 2, -2, 2, 1, 2, -2, 0.5, NA),
+  pvalue = c(0.01, 0.20, 0.01, 0.20, 0.05, 0.001, 0.001, NA, 0.001, 0.001),
+  padj = c(0.01, 0.01, 0.20, 0.02, 0.05, 0.001, NA, 0.001, 0.001, 0.001)
+)
+raw_classes <- classify_significance(toy, 1, 0.05, metric = "pvalue")
+adj_classes <- classify_significance(toy, 1, 0.05, metric = "padj")
+stopifnot(
+  identical(as.character(raw_classes), c(
+    "UP", "NOT_SIGNIFICANT", "UP", "NOT_SIGNIFICANT", "NOT_SIGNIFICANT",
+    "NOT_SIGNIFICANT", "UP", "NOT_SIGNIFICANT", "NOT_SIGNIFICANT", "NOT_SIGNIFICANT"
+  )),
+  identical(as.character(adj_classes), c(
+    "UP", "UP", "NOT_SIGNIFICANT", "DOWN", "NOT_SIGNIFICANT",
+    "NOT_SIGNIFICANT", "NOT_SIGNIFICANT", "DOWN", "NOT_SIGNIFICANT", "NOT_SIGNIFICANT"
+  )),
+  identical(as.character(classify_significance(toy, 1, 0.05)), as.character(raw_classes)),
+  !anyNA(raw_classes), !anyNA(adj_classes),
+  identical(filter_diff_genes(toy, 1, 0.05, "up")$gene_id, c("g1", "g3", "g7")),
+  identical(filter_diff_genes(
+    toy, 1, 0.05, direction = "up", metric = "padj"
+  )$gene_id, c("g1", "g2")),
+  identical(filter_diff_genes(
+    toy, 1, 0.05, direction = "down", metric = "padj"
+  )$gene_id, c("g4", "g8")),
+  identical(get_direction_genes(
+    toy, 1, 0.05, direction = "up", metric = "pvalue"
+  )$gene_id, c("g1", "g3"))
+)
+expect_error(
+  classify_significance(toy[, c("log2FoldChange", "pvalue")], 1, 0.05, "padj"),
+  "missing significance column: padj"
+)
+
 dir.create(cfg$paths$quant_dir)
 writeLines(c("tx_id,gene_id", "tx1,gene1.1"), cfg$paths$tx2gene)
 sheet <- data.frame(

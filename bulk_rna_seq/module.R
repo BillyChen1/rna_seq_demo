@@ -39,13 +39,25 @@ read_config <- function(file) {
   check(cfg$groups$control != cfg$groups$treat,
         "groups.control and groups.treat (must differ)")
 
-  check(number(cfg$thresholds$log2FC, 1) && cfg$thresholds$log2FC > 1,
+  thresholds <- cfg$thresholds
+  check(number(thresholds$log2FC, 1) && thresholds$log2FC > 1,
         "thresholds.log2FC")
-  check(number(cfg$thresholds$pvalue, 0, 1) && cfg$thresholds$pvalue > 0,
-        "thresholds.pvalue")
-  check(number(cfg$thresholds$low_expression, 0), "thresholds.low_expression")
-  check(number(cfg$thresholds$min_replicates, 2, integer = TRUE),
+  # Older configurations only define thresholds.pvalue and implicitly use it.
+  if (is.null(thresholds$pvalue_type)) thresholds$pvalue_type <- "pvalue"
+  check(string(thresholds$pvalue_type) &&
+          thresholds$pvalue_type %in% c("pvalue", "padj"),
+        "thresholds.pvalue_type")
+  if (is.null(thresholds$padj) && thresholds$pvalue_type == "pvalue") {
+    thresholds$padj <- thresholds$pvalue
+  }
+  for (key in c("pvalue", "padj")) {
+    check(number(thresholds[[key]], 0, 1) && thresholds[[key]] > 0,
+          paste0("thresholds.", key))
+  }
+  check(number(thresholds$low_expression, 0), "thresholds.low_expression")
+  check(number(thresholds$min_replicates, 2, integer = TRUE),
         "thresholds.min_replicates")
+  cfg$thresholds <- thresholds
 
   for (key in c("orgdb", "kegg_organism")) {
     check(string(cfg$species[[key]]), paste0("species.", key))
@@ -95,14 +107,32 @@ read_config <- function(file) {
         "gsea.parameters.enrichment_plots")
 
   plotting <- cfg$plotting
+  # Configurations created before clipped z-score heatmaps omit this setting.
+  if (is.null(plotting$heatmap_z_limit)) plotting$heatmap_z_limit <- 2
   for (key in c("heatmap_n_colors", "top_genes_heatmap", "show_categories",
-                "volcano_xlim", "volcano_ylim")) {
-    check(number(plotting[[key]], if (key == "heatmap_n_colors") 2 else 1,
+                "heatmap_z_limit", "volcano_xlim", "volcano_ylim")) {
+    minimum <- switch(key, heatmap_n_colors = 2, heatmap_z_limit = 0.1, 1)
+    check(number(plotting[[key]], minimum,
                  integer = key %in% c("heatmap_n_colors", "top_genes_heatmap",
                                       "show_categories")),
           paste0("plotting.", key))
   }
+  cfg$plotting <- plotting
   cfg
+}
+
+get_significance_setting <- function(config) {
+  metric <- config$thresholds$pvalue_type
+  if (!is.character(metric) || length(metric) != 1L || is.na(metric) ||
+      !metric %in% c("pvalue", "padj")) {
+    stop("Missing or invalid setting: thresholds.pvalue_type", call. = FALSE)
+  }
+  cutoff <- config$thresholds[[metric]]
+  if (!is.numeric(cutoff) || length(cutoff) != 1L || !is.finite(cutoff) ||
+      cutoff <= 0 || cutoff > 1) {
+    stop("Missing or invalid setting: thresholds.", metric, call. = FALSE)
+  }
+  list(metric = metric, cutoff = cutoff)
 }
 
 extract_config_arg <- function(args, module_dir) {
@@ -290,13 +320,47 @@ check_files_exist <- function(...) {
 
 strip_gene_version <- function(gene_ids) gsub("\\.\\d+$", "", gene_ids)
 
-classify_significance <- function(data, log2FC_cutoff, pvalue) {
-  stopifnot(c("log2FoldChange", "pvalue") %in% colnames(data))
-  signfc <- ifelse(
-    data$pvalue < pvalue & abs(data$log2FoldChange) > log2FC_cutoff,
-    ifelse(data$log2FoldChange > 0, "UP", "DOWN"),
-    "NOT_SIGNIFICANT"
+passes_significance <- function(data, log2FC_cutoff, significance_cutoff,
+                                metric = c("pvalue", "padj"),
+                                direction = c("both", "up", "down")) {
+  metric <- match.arg(metric)
+  direction <- match.arg(direction)
+  if (!"log2FoldChange" %in% names(data)) {
+    stop("DE results are missing column: log2FoldChange", call. = FALSE)
+  }
+  if (!metric %in% names(data)) {
+    stop("DE results are missing significance column: ", metric, call. = FALSE)
+  }
+  fc <- data$log2FoldChange
+  value <- data[[metric]]
+  if (!is.numeric(fc) || !is.numeric(value)) {
+    stop("DE fold change and significance columns must be numeric.", call. = FALSE)
+  }
+
+  # Missing DESeq2 statistics (for example, an NA padj after independent
+  # filtering) never count as significant for either metric.
+  valid <- is.finite(fc) & is.finite(value)
+  fc_pass <- switch(
+    direction,
+    both = abs(fc) > log2FC_cutoff,
+    up = fc > log2FC_cutoff,
+    down = fc < -log2FC_cutoff
   )
+  valid & value < significance_cutoff & fc_pass
+}
+
+classify_significance <- function(data, log2FC_cutoff, significance_cutoff,
+                                  metric = c("pvalue", "padj")) {
+  metric <- match.arg(metric)
+  up <- passes_significance(
+    data, log2FC_cutoff, significance_cutoff, metric, direction = "up"
+  )
+  down <- passes_significance(
+    data, log2FC_cutoff, significance_cutoff, metric, direction = "down"
+  )
+  signfc <- rep("NOT_SIGNIFICANT", nrow(data))
+  signfc[up] <- "UP"
+  signfc[down] <- "DOWN"
   as.factor(signfc)
 }
 
@@ -309,21 +373,26 @@ build_annotation_col <- function(group, sample_names) {
   data.frame(group = group, row.names = sample_names)
 }
 
-filter_diff_genes <- function(diff_res, log2FC_cutoff, pvalue,
-                              direction = c("both", "up", "down")) {
+filter_diff_genes <- function(diff_res, log2FC_cutoff, significance_cutoff,
+                              direction = c("both", "up", "down"),
+                              metric = c("pvalue", "padj")) {
   direction <- match.arg(direction)
-  idx <- switch(
-    direction,
-    up = diff_res$log2FoldChange > log2FC_cutoff & diff_res$pvalue < pvalue,
-    down = diff_res$log2FoldChange < -log2FC_cutoff & diff_res$pvalue < pvalue,
-    both = abs(diff_res$log2FoldChange) > log2FC_cutoff & diff_res$pvalue < pvalue
+  metric <- match.arg(metric)
+  idx <- passes_significance(
+    diff_res, log2FC_cutoff, significance_cutoff,
+    metric = metric, direction = direction
   )
   diff_res[idx, , drop = FALSE]
 }
 
-get_direction_genes <- function(diff_res, log2FC_cutoff, pvalue, direction) {
+get_direction_genes <- function(diff_res, log2FC_cutoff, significance_cutoff,
+                                direction, metric = c("pvalue", "padj")) {
   direction <- match.arg(direction, c("up", "down"))
-  out <- filter_diff_genes(diff_res, log2FC_cutoff, pvalue, direction)
+  metric <- match.arg(metric)
+  out <- filter_diff_genes(
+    diff_res, log2FC_cutoff, significance_cutoff,
+    direction = direction, metric = metric
+  )
   out[!is.na(out$symbol) & out$symbol != "", , drop = FALSE]
 }
 

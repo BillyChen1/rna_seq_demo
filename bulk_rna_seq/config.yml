@@ -23,7 +23,9 @@ groups:
 # 差异基因筛选与低表达过滤
 thresholds:
   log2FC: 1.5               # 原始倍数阈值，代码内部取 log2
-  pvalue: 0.05              # 显著性阈值
+  pvalue_type: "padj"       # 差异基因判定指标：pvalue（原始 P）或 padj（BH 校正 P）
+  pvalue: 0.05              # pvalue_type 为 pvalue 时使用的阈值（严格小于）
+  padj: 0.05                # pvalue_type 为 padj 时使用的阈值（严格小于）
   low_expression: 1         # QC 过滤：计数高于此值
   min_replicates: 2         # QC 过滤：至少多少样本高于 low_expression
 
@@ -31,12 +33,13 @@ species:
   orgdb: "org.Mm.eg.db"     # 需支持 ENSEMBL、SYMBOL、ENTREZID
   kegg_organism: "mmu"
 
-# 富集分析。GO 的默认 q 阈值与 clusterProfiler::enrichGO 的默认值一致。
+# 富集分析。默认值与 clusterProfiler::enrichGO/enrichKEGG 一致：
+# 富集 P < 0.05 且 q < 0.2；GO 与 KEGG 均可独立调整。
 enrichment:
-  go_pvalue: 1.0
+  go_pvalue: 0.05
   go_qvalue: 0.2
-  kegg_pvalue: 1.0
-  kegg_qvalue: 1.0
+  kegg_pvalue: 0.05
+  kegg_qvalue: 0.2
   proxy_retry: "http://127.0.0.1:7897"  # KEGG 连接失败时重试；null 可关闭
 
 # Step 05 preranked GSEA
@@ -66,13 +69,14 @@ gsea:
     eps: 0
     n_perm_simple: 1000
     seed: 2026
-    padj_cutoff: 0.05
+    padj_cutoff: 0.05         # GSEA 通路显著性阈值：BH 校正 padj 严格小于此值
     top_n: 12
     enrichment_plots: 3
 
 plotting:
   heatmap_n_colors: 50
-  top_genes_heatmap: 50
+  heatmap_z_limit: 2             # 热图按行 z-score 后的显示范围 [-limit, +limit]
+  top_genes_heatmap: 20          # Top 热图中上调、下调各取前 n 个显著基因
   show_categories: 10
   volcano_xlim: 10
   volcano_ylim: 10
