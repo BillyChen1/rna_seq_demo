@@ -68,27 +68,15 @@ if (!exists("run_step", inherits = FALSE)) {
     export_result(fit, "go", k)
   }
 
-  # Use existing proxy settings first. On a connection error retry with the
-  # optional proxy and restore environment variables on exit.
-  kegg <- function(entrez) clusterProfiler::enrichKEGG(
-    gene=entrez, organism=cfg$species$kegg_organism, pvalueCutoff=settings$kegg_pvalue,
-    qvalueCutoff=settings$kegg_qvalue)
-  kegg_retry <- function(entrez) {
-    prior <- Sys.getenv(c("http_proxy","https_proxy"), unset=NA_character_)
-    on.exit({
-      Sys.unsetenv(names(prior)[is.na(prior)])
-      if (any(!is.na(prior))) do.call(Sys.setenv, as.list(prior[!is.na(prior)]))
-    })
-    Sys.setenv(http_proxy=settings$proxy_retry, https_proxy=settings$proxy_retry)
-    kegg(entrez)
-  }
+  # Each request uses exactly one route selected by proxy_enabled. Connection
+  # failures propagate instead of falling back to a retry over the other route.
+  kegg <- function(entrez) with_kegg_proxy(
+    enabled=settings$proxy_enabled, proxy_url=settings$proxy_url,
+    expr=clusterProfiler::enrichKEGG(
+      gene=entrez, organism=cfg$species$kegg_organism,
+      pvalueCutoff=settings$kegg_pvalue, qvalueCutoff=settings$kegg_qvalue))
   for (k in names(ids)) {
-    fit <- tryCatch(kegg(ids[[k]]), error=function(e) {
-      if (is.null(settings$proxy_retry) || !grepl("connection|URL|timeout|download|network|HTTP", conditionMessage(e),
-                 ignore.case=TRUE)) stop(e)
-      message("[04] KEGG request failed, retrying with the configured proxy.")
-      kegg_retry(ids[[k]])
-    })
+    fit <- kegg(ids[[k]])
     export_result(fit, "kegg", k)
   }
 })

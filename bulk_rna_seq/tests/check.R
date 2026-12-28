@@ -27,6 +27,8 @@ lines <- sub('^  output:.*$', '  output: "runs/default"', lines)
 lines <- sub('^  control_desc:.*$', '  control_desc: "ctrl"', lines)
 lines <- sub('^  treat_desc:.*$', '  treat_desc: "case"', lines)
 lines <- sub('^  enabled:.*$', '  enabled: true', lines)
+lines <- sub('^  top_genes_heatmap:.*$', '  top_genes_heatmap: 20', lines)
+lines <- sub('^  top_genes_show_symbols:.*$', '  top_genes_show_symbols: true', lines)
 writeLines(lines, config_file, useBytes = TRUE)
 
 cfg <- read_config(config_file)
@@ -43,6 +45,8 @@ stopifnot(
   cfg$enrichment$go_qvalue == 0.2,
   cfg$enrichment$kegg_pvalue == 0.05,
   cfg$enrichment$kegg_qvalue == 0.2,
+  isTRUE(cfg$enrichment$proxy_enabled),
+  identical(cfg$enrichment$proxy_url, "http://127.0.0.1:7897"),
   isTRUE(cfg$gsea$enabled),
   cfg$gsea$parameters$padj_cutoff == 0.05,
   cfg$plotting$heatmap_z_limit == 2,
@@ -81,6 +85,55 @@ expect_error(
   )),
   "thresholds.padj"
 )
+direct_cfg <- read_config(write_case_config(
+  "direct-kegg.yml",
+  sub('^  proxy_enabled:.*$', '  proxy_enabled: false', lines)
+))
+stopifnot(!direct_cfg$enrichment$proxy_enabled)
+direct_null_cfg <- read_config(write_case_config(
+  "direct-kegg-null-url.yml",
+  sub('^  proxy_url:.*$', '  proxy_url: null',
+      sub('^  proxy_enabled:.*$', '  proxy_enabled: false', lines))
+))
+stopifnot(is.null(direct_null_cfg$enrichment$proxy_url))
+expect_error(
+  read_config(write_case_config(
+    "bad-proxy-switch.yml",
+    sub('^  proxy_enabled:.*$', '  proxy_enabled: "sometimes"', lines)
+  )),
+  "enrichment.proxy_enabled"
+)
+expect_error(
+  read_config(write_case_config(
+    "missing-proxy-url.yml",
+    sub('^  proxy_url:.*$', '  proxy_url: null', lines)
+  )),
+  "enrichment.proxy_url"
+)
+
+# KEGG proxy mode sets exactly the configured route, direct mode clears
+# inherited proxies, and both restore the caller's environment afterwards.
+proxy_vars <- c(
+  "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY",
+  "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"
+)
+proxy_state <- function() Sys.getenv(proxy_vars, unset = NA_character_)
+prior_proxy_state <- proxy_state()
+test_proxy_url <- "http://127.0.0.1:17897"
+proxied_state <- with_kegg_proxy(TRUE, test_proxy_url, proxy_state())
+stopifnot(
+  all(proxied_state[c("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")] ==
+        test_proxy_url),
+  all(is.na(proxied_state[c("all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY")])),
+  identical(proxy_state(), prior_proxy_state)
+)
+direct_state <- with_kegg_proxy(FALSE, NULL, proxy_state())
+stopifnot(all(is.na(direct_state)), identical(proxy_state(), prior_proxy_state))
+expect_error(
+  with_kegg_proxy(FALSE, NULL, stop("expected request failure", call. = FALSE)),
+  "expected request failure"
+)
+stopifnot(identical(proxy_state(), prior_proxy_state))
 
 legacy_cfg <- read_config(write_case_config(
   "legacy.yml",

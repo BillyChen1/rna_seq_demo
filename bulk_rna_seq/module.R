@@ -66,8 +66,15 @@ read_config <- function(file) {
   for (key in c("go_pvalue", "go_qvalue", "kegg_pvalue", "kegg_qvalue")) {
     check(number(cfg$enrichment[[key]], 0, 1), paste0("enrichment.", key))
   }
-  proxy <- cfg$enrichment$proxy_retry
-  check(is.null(proxy) || string(proxy), "enrichment.proxy_retry")
+  check(is.logical(cfg$enrichment$proxy_enabled) &&
+          length(cfg$enrichment$proxy_enabled) == 1L &&
+          !is.na(cfg$enrichment$proxy_enabled),
+        "enrichment.proxy_enabled")
+  proxy <- cfg$enrichment$proxy_url
+  check(is.null(proxy) || string(proxy), "enrichment.proxy_url")
+  if (cfg$enrichment$proxy_enabled) {
+    check(string(proxy), "enrichment.proxy_url")
+  }
 
   # Existing configurations without an explicit switch keep GSEA enabled.
   if (is.null(cfg$gsea$enabled)) cfg$gsea$enabled <- TRUE
@@ -144,6 +151,44 @@ get_significance_setting <- function(config) {
     stop("Missing or invalid setting: thresholds.", metric, call. = FALSE)
   }
   list(metric = metric, cutoff = cutoff)
+}
+
+# Run one KEGG request through the configured proxy or directly, then restore
+# the caller's proxy environment even if the request fails.
+with_kegg_proxy <- function(enabled, proxy_url, expr) {
+  if (!is.logical(enabled) || length(enabled) != 1L || is.na(enabled)) {
+    stop("enabled must be TRUE or FALSE.", call. = FALSE)
+  }
+  proxy_vars <- c(
+    "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY",
+    "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"
+  )
+  prior <- Sys.getenv(proxy_vars, unset = NA_character_)
+  on.exit({
+    absent <- is.na(prior)
+    if (any(absent)) Sys.unsetenv(names(prior)[absent])
+    if (any(!absent)) do.call(Sys.setenv, as.list(prior[!absent]))
+  }, add = TRUE)
+
+  if (enabled) {
+    if (!is.character(proxy_url) || length(proxy_url) != 1L ||
+        is.na(proxy_url) || !nzchar(trimws(proxy_url))) {
+      stop("proxy_url must be a non-empty string when the proxy is enabled.",
+           call. = FALSE)
+    }
+    # Remove fallback/bypass variables so KEGG uses exactly the configured proxy.
+    Sys.unsetenv(c("all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"))
+    Sys.setenv(
+      http_proxy = proxy_url,
+      https_proxy = proxy_url,
+      HTTP_PROXY = proxy_url,
+      HTTPS_PROXY = proxy_url
+    )
+  } else {
+    # Direct mode must not silently inherit a shell-level proxy.
+    Sys.unsetenv(proxy_vars)
+  }
+  force(expr)
 }
 
 extract_config_arg <- function(args, module_dir) {

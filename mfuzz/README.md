@@ -74,7 +74,12 @@ Hnormal-2,normal,other/Hnormal-2_quant/quant.sf
 | `differential` | min_replicates 控制最少重复数，min_count_per_sample 控制总计数门槛，fold_change 填原始倍数；pvalue_type 选择 pvalue 或 padj，pvalue/padj 分别设置对应阈值 |
 | `clustering` | centers 控制簇数，seed 控制随机种子，iter_max 控制最大迭代次数 |
 | `plotting` | dataset、title 调整图中文字，show_categories 控制富集图展示条目数。建议用简短的英文标题及标签 |
-| `enrichment` | 分别设置 GO 和 KEGG 的 P、q 阈值。只有 KEGG 获取在线注释。连接失败时按 proxy_retry 重试，其他机器可改为 null |
+| `enrichment` | 分别设置 GO 和 KEGG 的 P、q 阈值。只有 KEGG 获取在线注释；`proxy_enabled` 选择走 `proxy_url` 或直连，失败不自动切换重试 |
+
+`enrichment.proxy_enabled: true` 时，每个 KEGG 请求使用 `enrichment.proxy_url`；
+设为 `false` 时临时清除继承的 HTTP/HTTPS/ALL/NO_PROXY 环境变量后直连，请求
+结束或报错后恢复原环境。关闭代理时 `proxy_url` 可为 `null`；开启时必须提供非空
+地址。请求失败会直接报告，不再捕获连接错误后切换线路重试。
 
 ## 运行与保护已有结果
 
@@ -123,7 +128,7 @@ local({
 
 ## 安装与离线测试
 
-使用完整项目时，可在项目根目录运行 `Rscript install_packages.R`，统一安装 bulk 和 Mfuzz 依赖到 R 的默认包库。安装脚本默认通过 `http://127.0.0.1:7897` 访问官方仓库，可通过环境变量 `RNA_SEQ_INSTALL_PROXY` 修改代理地址。此设置与分析时的 KEGG 代理相互独立。仅复制 Mfuzz 模块时可使用下方安装命令。
+使用完整项目时，可在项目根目录运行 `Rscript install_packages.R`，统一安装 bulk 和 Mfuzz 依赖到 R 的默认包库。安装脚本默认通过 `http://127.0.0.1:7897` 访问官方仓库，可通过环境变量 `RNA_SEQ_INSTALL_PROXY` 修改代理地址。此设置与分析时由 `enrichment.proxy_enabled` 和 `enrichment.proxy_url` 控制的 KEGG 请求相互独立。仅复制 Mfuzz 模块时可使用下方安装命令。
 
 历史结果使用的环境为 R 4.5.0、Bioconductor 3.21、Mfuzz 2.68.0、venn 1.13。入口会优先加载 `library/`。DESeq2 步骤使用 tximport、DESeq2、AnnotationDbi、org.Mm.eg.db。聚类绘图使用 Mfuzz、Biobase、e1071、venn，需要 R 支持 Tcl/Tk 和 Cairo PNG。富集使用 clusterProfiler、enrichplot、ggplot2、GO.db 和物种注释包。新环境可从模块目录执行以下安装命令。
 

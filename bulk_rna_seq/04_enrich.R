@@ -159,16 +159,13 @@ cat("[04] Up genes:", nrow(diffgene_up), "| Down genes:", nrow(diffgene_down), "
 # KEGG Analysis
 # =============================================================================
 run_kegg <- function(diffgene) {
-  prior <- Sys.getenv(c("http_proxy", "https_proxy"), unset = NA_character_)
-  on.exit({
-    Sys.unsetenv(names(prior)[is.na(prior)])
-    if (any(!is.na(prior))) do.call(Sys.setenv, as.list(prior[!is.na(prior)]))
-  })
-  proxy <- enrichment_cfg$proxy_retry
-  if (!is.null(proxy)) Sys.setenv(http_proxy = proxy, https_proxy = proxy)
-  perform_KEGG_analysis(
-    diffgene, kegg_org, orgdb,
-    enrichment_cfg$kegg_pvalue, enrichment_cfg$kegg_qvalue
+  with_kegg_proxy(
+    enabled = enrichment_cfg$proxy_enabled,
+    proxy_url = enrichment_cfg$proxy_url,
+    expr = perform_KEGG_analysis(
+      diffgene, kegg_org, orgdb,
+      enrichment_cfg$kegg_pvalue, enrichment_cfg$kegg_qvalue
+    )
   )
 }
 

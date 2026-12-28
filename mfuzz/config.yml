@@ -3,11 +3,11 @@ paths:
   samples: input/samples.csv
   quant_dir: input/quant
   tx2gene: input/tx2gene.csv
-  output: runs/default
+  output: runs/T
   bulk_reference: null  # 可选，填 ../output 时复核已有 bulk 差异表
 
 # 后一阶段相对前一阶段，自动生成全部三个两两比较。
-stages: [normal, caries, pulpitis]
+stages: [0h, 12h, 48h]
 species:
   orgdb: org.Mm.eg.db
   kegg_organism: mmu
@@ -15,13 +15,13 @@ species:
 differential:
   min_replicates: 2
   min_count_per_sample: 1.5  # 保留总计数 >= 此值 × 本次比较样本数
-  fold_change: 1.5          # 原始倍数，内部取 log2
+  fold_change: 2          # 原始倍数，内部取 log2
   pvalue_type: "padj"       # 差异基因判定指标：pvalue（原始 P）或 padj（BH 校正 P）
   pvalue: 0.05              # pvalue_type 为 pvalue 时使用的阈值（严格小于）
   padj: 0.05                # pvalue_type 为 padj 时使用的阈值（严格小于）
 
 clustering:
-  centers: 4                # 4 簇按峰、谷、升、降重排，其他簇数保留模型顺序
+  centers: 3                # 4 簇按峰、谷、升、降重排，其他簇数保留模型顺序
   seed: 2026
   iter_max: 500
 
@@ -35,4 +35,5 @@ enrichment:
   go_qvalue: 0.2
   kegg_pvalue: 0.05
   kegg_qvalue: 0.2
-  proxy_retry: "http://127.0.0.1:7897"  # 本机 KEGG 连接失败时重试，设为 null 可关闭
+  proxy_enabled: true                   # KEGG 是否走代理：true 使用 proxy_url，false 直连
+  proxy_url: "http://127.0.0.1:7897"     # proxy_enabled 为 true 时使用

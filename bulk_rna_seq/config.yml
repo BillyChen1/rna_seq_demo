@@ -4,21 +4,21 @@
 # 相对路径均以本配置文件所在目录为准。默认比较是 caries 相对 normal。
 # 切换比较时，请同时修改 paths.output 和 groups 的两个 *_desc 字段。
 
-project: "caries_vs_normal"
+project: "48h_vs_12h"
 
 paths:
-  samples: "input/samples.human.csv"
+  samples: "input/samples.csv"
   quant_dir: "input/quant"
-  tx2gene: "input/tx2gene_grch38.csv"
-  output: "runs/caries_vs_normal"
+  tx2gene: "input/tx2gene.csv"
+  output: "runs/48h_vs_12h"
 
 # sample,group 表中的分组名称。control_desc 为对照组，treat_desc 为处理组；
 # DESeq2 结果方向为 treat_desc 相对 control_desc。
 groups:
   control: "control"
-  control_desc: "normal"
+  control_desc: "12h"
   treat: "treat"
-  treat_desc: "caries"
+  treat_desc: "48h"
 
 # 差异基因筛选与低表达过滤
 thresholds:
@@ -30,8 +30,8 @@ thresholds:
   min_replicates: 2         # QC 过滤：至少多少样本高于 low_expression
 
 species:
-  orgdb: "org.Hs.eg.db"     # 需支持 ENSEMBL、SYMBOL、ENTREZID
-  kegg_organism: "hsa"
+  orgdb: "org.Mm.eg.db"     # 需支持 ENSEMBL、SYMBOL、ENTREZID
+  kegg_organism: "mmu"
 
 # 富集分析。默认值与 clusterProfiler::enrichGO/enrichKEGG 一致：
 # 富集 P < 0.05 且 q < 0.2；GO 与 KEGG 均可独立调整。
@@ -40,7 +40,8 @@ enrichment:
   go_qvalue: 0.2
   kegg_pvalue: 0.05
   kegg_qvalue: 0.2
-  proxy_retry: "http://127.0.0.1:7897"  # KEGG 连接失败时重试；null 可关闭
+  proxy_enabled: true                   # KEGG 是否走代理：true 使用 proxy_url，false 直连
+  proxy_url: "http://127.0.0.1:7897"     # proxy_enabled 为 true 时使用
 
 # Step 05 preranked GSEA
 gsea:
@@ -78,7 +79,7 @@ plotting:
   heatmap_n_colors: 50
   heatmap_z_limit: 2             # 热图按行 z-score 后的显示范围 [-limit, +limit]
   top_genes_heatmap: 50         # Top 热图中上调、下调各取前 n 个显著基因
-  top_genes_show_symbols: true    # Top 热图是否显示基因符号；n 较大时可设为 false
+  top_genes_show_symbols: false    # Top 热图是否显示基因符号；n 较大时可设为 false
   show_categories: 10
   volcano_xlim: 10
   volcano_ylim: 10

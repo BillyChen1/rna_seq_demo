@@ -73,7 +73,7 @@ $r = 'D:\APP_lab\R-4.5.0\bin\Rscript.exe'
 | `groups.control_desc`、`groups.treat_desc` | 样本表中对照组和处理组的 `group` 值；差异方向为处理组相对对照组 |
 | `thresholds` | QC 低表达过滤和差异基因筛选阈值；`pvalue_type` 选择 `pvalue` 或 `padj`，`log2FC` 填原始倍数 |
 | `species` | DE 注释和富集共用的 OrgDb，以及 KEGG 物种代码 |
-| `enrichment` | GO、KEGG 的 P/q 阈值（默认 P < 0.05、q < 0.2），以及 KEGG 请求使用的可选代理 |
+| `enrichment` | GO、KEGG 的 P/q 阈值（默认 P < 0.05、q < 0.2），以及 KEGG 代理开关 `proxy_enabled` 和地址 `proxy_url` |
 | `gsea` | `enabled` 控制是否执行步骤 05（默认 `true`）；其余为排序字段、重复 Entrez 合并方法、基因集来源及 GSEA 参数 |
 | `plotting` | 热图色阶数量与 z-score 显示上限、Top 热图上下调各取基因数及是否显示基因符号、富集图条目数和火山图坐标范围 |
 
@@ -123,7 +123,23 @@ groups:
 
 `gsea.gene_sets.source` 为 `gmt` 时，`gsea.gene_sets.gmt.file` 也按配置目录
 解析。各基因集来源的输入格式见 [GSEA 基因集说明](docs/gene_sets.md)。
-`enrichment.proxy_retry` 设为 `null` 可在不经过本机代理的环境关闭代理。
+
+### KEGG 代理
+
+`enrichment.proxy_enabled` 决定 KEGG 在线请求固定使用的网络路径，不做直连失败后
+切换代理的自动重试：
+
+```yaml
+enrichment:
+  proxy_enabled: true                    # false 时直接连接 KEGG
+  proxy_url: "http://127.0.0.1:7897"     # proxy_enabled 为 true 时使用
+```
+
+开启时，本次 KEGG 请求使用 `proxy_url`；关闭时，临时清除 `http_proxy`、
+`https_proxy`、`HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`all_proxy`、`no_proxy`
+和 `NO_PROXY` 后直连，避免继承 shell 中已有的代理。请求结束后（包括报错时）
+恢复调用前的环境变量。`proxy_enabled: false` 时 `proxy_url` 可为 `null`；开启时必须
+提供非空地址。直连或代理请求失败都会直接报告，不会自动切换线路重试。
 
 ### 控制是否运行 GSEA
 
