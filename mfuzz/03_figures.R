@@ -17,14 +17,15 @@ pair_plot <- function(name, w, h, draw) {
 }
 label <- function(x,y,s,size=1,bold=FALSE,color=ink,align=0)
   text(x,y,s,cex=size,font=if(bold) 2 else 1,col=color,adj=c(align,0.5))
-total <- format(length(ids),big.mark=",")
-significance_label <- if (identical(de$metric, "padj")) "BH-adjusted P" else "raw P"
-subtitle <- sprintf("%s    /    %s unique genes    /    %s < %g    /    absolute log2 fold change > %.3f",
-                    config$plotting$dataset,total,significance_label,de$cutoff,de$lfc)
-pair_labels <- vapply(contrasts_by_name, function(g) {
-  paste0(toupper(substr(g[1], 1, 1)), substring(g[1], 2), " vs ", g[2])
-}, character(1))
-venn_plot <- function(freq,n) {
+if (identical(de$method, "pairwise")) {
+  total <- format(length(ids),big.mark=",")
+  significance_label <- if (identical(de$metric, "padj")) "BH-adjusted P" else "raw P"
+  subtitle <- sprintf("%s    /    %s unique genes    /    %s < %g    /    absolute log2 fold change > %.3f",
+                      config$plotting$dataset,total,significance_label,de$cutoff,de$lfc)
+  pair_labels <- vapply(contrasts_by_name, function(g) {
+    paste0(toupper(substr(g[1], 1, 1)), substring(g[1], 2), " vs ", g[2])
+  }, character(1))
+  venn_plot <- function(freq,n) {
   # getICoords identifies each region by the ordinal numbers of its sets.
   coords <- subset(venn::getICoords(), s==n & v==0 & l!=0)
   keys <- vapply(strsplit(as.character(coords$l),""),function(z)
@@ -64,9 +65,10 @@ venn_plot <- function(freq,n) {
   label(758,142,"Unique genes",1.03,TRUE)
   label(1105,142,total,1.11,TRUE,ink,1)
   label(43,26,"Each region shows an exclusive count. Blank regions contain no genes. Set totals include overlaps.",.85,FALSE,muted)
+  }
+  pair_plot("venn6",11.5,8.95,function() venn_plot(six,6))
+  pair_plot("venn3",11.5,8.95,function() venn_plot(three,3))
 }
-pair_plot("venn6",11.5,8.95,function() venn_plot(six,6))
-pair_plot("venn3",11.5,8.95,function() venn_plot(three,3))
 
 trajectory <- colorRampPalette(c("#267A50","#9ECD6A","#FFEC95","#F39634","#B02E15"))(256)
 heat <- colorRampPalette(c("#126392","#77B8D6","#FFFEFB","#EB9982","#B53419"))(256)

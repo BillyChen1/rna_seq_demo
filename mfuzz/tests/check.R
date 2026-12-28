@@ -25,6 +25,8 @@ cfg <- read_settings(config_file)
 stopifnot(
   cfg$clustering$centers == 3,
   identical(cfg$stages, c("A", "A2", "B")),
+  identical(cfg$differential$method, "both"),
+  identical(selected_methods(cfg), c("pairwise", "lrt")),
   identical(get_significance_setting(cfg), list(metric = "padj", cutoff = 0.05)),
   cfg$differential$pvalue == 0.05,
   cfg$differential$padj == 0.05,
@@ -55,6 +57,19 @@ expect_error(
   )),
   "differential.pvalue_type"
 )
+expect_error(
+  read_settings(write_case_settings(
+    "bad-method.yml", sub('^  method:.*$', '  method: "anova"', lines)
+  )),
+  "differential.method"
+)
+for (method in c("pairwise", "lrt")) {
+  method_cfg <- read_settings(write_case_settings(
+    paste0("method-", method, ".yml"),
+    sub('^  method:.*$', paste0('  method: "', method, '"'), lines)
+  ))
+  stopifnot(identical(selected_methods(method_cfg), method))
+}
 expect_error(
   read_settings(write_case_settings(
     "bad-padj.yml", sub('^  padj:.*$', '  padj: 0', lines)
@@ -106,9 +121,11 @@ expect_error(
 )
 stopifnot(identical(proxy_state(), prior_proxy_state))
 legacy_cfg <- read_settings(write_case_settings(
-  "legacy.yml", lines[!grepl('^  (pvalue_type|padj):', lines)]
+  "legacy.yml", lines[!grepl('^  (method|pvalue_type|padj):', lines)]
 ))
 stopifnot(
+  identical(legacy_cfg$differential$method, "pairwise"),
+  identical(selected_methods(legacy_cfg), "pairwise"),
   identical(get_significance_setting(legacy_cfg), list(metric = "pvalue", cutoff = 0.05)),
   legacy_cfg$differential$padj == legacy_cfg$differential$pvalue
 )
@@ -167,6 +184,27 @@ expect_error(
   "missing significance column: padj"
 )
 
+# LRT selects on one omnibus metric plus a separate maximum absolute pairwise
+# effect. Raw and adjusted metrics can select different genes, while NA,
+# non-finite effects and exact cutoffs never pass.
+lrt_toy <- transform(toy, max_abs_log2FC = c(2, 2, 2, 2, 2, 1, 2))
+lrt_raw <- passes_lrt(lrt_toy, 1, 0.05, metric = "pvalue")
+lrt_padj <- passes_lrt(lrt_toy, 1, 0.05, metric = "padj")
+stopifnot(
+  identical(lrt_raw$selected, c(TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE)),
+  identical(lrt_padj$selected, c(TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE)),
+  identical(lrt_raw$passes_effect, c(TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE)),
+  !anyNA(lrt_raw$selected), !anyNA(lrt_padj$selected)
+)
+expect_error(
+  passes_lrt(lrt_toy[, c("pvalue", "padj")], 1, .05, "pvalue"),
+  "missing column: max_abs_log2FC"
+)
+expect_error(
+  passes_lrt(lrt_toy[, c("max_abs_log2FC", "pvalue")], 1, .05, "padj"),
+  "missing significance column: padj"
+)
+
 # Record calls in place of all four step scripts. Only empty dummy cache files are used.
 steps <- c("01_deseq2.R","02_cluster.R","03_figures.R","04_enrich.R")
 for (i in seq_along(steps)) {
@@ -180,22 +218,67 @@ launch <- function(mode = character()) {
   mfuzz_args <- c("--config", config_file, mode)
   source(file.path(box, "run_all.R"), local = TRUE)
 }
-out <- cfg$paths$output
+output_root <- cfg$paths$output
 old <- .libPaths()
 launch("--check")
-stopifnot(!file.exists(out), identical(.libPaths(), old))
+stopifnot(!file.exists(output_root), identical(.libPaths(), old))
 expect_error(launch("--typo"), "Choose at most one mode")
 expect_error(launch(c("--plots-only","--de-only")), "Choose at most one mode")
 expect_error(launch("--plots-only"), "Missing de_input.rds")
 launch("--de-only")
+pair_out <- method_output_dir(output_root, "pairwise")
+lrt_out <- method_output_dir(output_root, "lrt")
+stopifnot(
+  identical(list.files(output_root), c("lrt", "pairwise")),
+  identical(readLines(file.path(pair_out, "calls"), warn = FALSE), "1"),
+  identical(readLines(file.path(lrt_out, "calls"), warn = FALSE), "1"),
+  file.exists(file.path(pair_out, "de_input.rds")),
+  file.exists(file.path(lrt_out, "de_input.rds"))
+)
 expect_error(launch("--de-only"), "Existing results protected")
 launch("--plots-only")
 expect_error(launch("--plots-only"), "Existing results protected")
 launch("--enrich-only")
 expect_error(launch("--enrich-only"), "Existing results protected")
 expect_error(launch(), "Existing results protected")
-stopifnot(readLines(file.path(out, "calls"), warn = FALSE) == "1234")
-writeLines(sub("runs/default", "runs/full", lines), config_file, useBytes = TRUE)
-launch()
-stopifnot(readLines(file.path(case, "runs/full/calls"), warn = FALSE) == "1234")
+for (branch in c(pair_out, lrt_out))
+  stopifnot(identical(readLines(file.path(branch, "calls"), warn = FALSE), "1234"))
+
+# Each single-method configuration creates only its own complete branch.
+for (single in list(
+  list(method = "pairwise", dir = "runs/pair-only"),
+  list(method = "lrt", dir = "runs/lrt-only")
+)) {
+  single_lines <- sub('^  method:.*$', paste0('  method: "', single$method, '"'), lines)
+  single_lines <- sub('^  output:.*$', paste0('  output: ', single$dir), single_lines)
+  config_file <- write_case_settings(paste0("only-", single$method, ".yml"), single_lines)
+  launch()
+  single_root <- file.path(case, single$dir)
+  single_out <- method_output_dir(single_root, single$method)
+  stopifnot(
+    identical(list.files(single_root), single$method),
+    identical(readLines(file.path(single_out, "calls"), warn = FALSE), "1234")
+  )
+}
+
+# Both targets are checked before the first branch starts.
+partial <- file.path(case, "runs/partial")
+dir.create(file.path(partial, "pairwise"), recursive = TRUE)
+writeLines("existing", file.path(partial, "pairwise", "calls"))
+config_file <- write_case_settings(
+  "partial.yml",
+  sub('^  output:.*$', '  output: runs/partial', lines)
+)
+expect_error(launch("--de-only"), "Existing results protected")
+stopifnot(!dir.exists(file.path(partial, "lrt")))
+
+# Legacy flat output roots are rejected instead of mixing layouts.
+legacy_root <- file.path(case, "runs/legacy-layout")
+dir.create(legacy_root, recursive = TRUE)
+writeLines("legacy", file.path(legacy_root, "contrast_summary.csv"))
+config_file <- write_case_settings(
+  "legacy-layout.yml",
+  sub('^  output:.*$', '  output: runs/legacy-layout', lines)
+)
+expect_error(launch("--de-only"), "outside method directories")
 message("Offline module tests passed.")

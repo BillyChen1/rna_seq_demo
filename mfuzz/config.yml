@@ -13,15 +13,16 @@ species:
   kegg_organism: mmu
 
 differential:
+  method: both             # pairwise、lrt 或 both；both 分别生成两个完整分支
   min_replicates: 2
   min_count_per_sample: 1.5  # 保留总计数 >= 此值 × 本次比较样本数
   fold_change: 2          # 原始倍数，内部取 log2
-  pvalue_type: "padj"       # 差异基因判定指标：pvalue（原始 P）或 padj（BH 校正 P）
+  pvalue_type: "padj"       # pairwise 与 lrt 共用的判定指标：pvalue（原始 P）或 padj（BH 校正 P）
   pvalue: 0.05              # pvalue_type 为 pvalue 时使用的阈值（严格小于）
   padj: 0.05                # pvalue_type 为 padj 时使用的阈值（严格小于）
 
 clustering:
-  centers: 3                # 4 簇按峰、谷、升、降重排，其他簇数保留模型顺序
+  centers: 4                # 4 簇按峰、谷、升、降重排，其他簇数保留模型顺序
   seed: 2026
   iter_max: 500
 

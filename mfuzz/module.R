@@ -33,6 +33,10 @@ read_settings <- function(file) {
   check(number(d$min_replicates, 2, integer = TRUE), "differential.min_replicates")
   check(number(d$min_count_per_sample, 0), "differential.min_count_per_sample")
   check(number(d$fold_change, 1), "differential.fold_change")
+  # Existing configurations predate method selection and remain pairwise runs.
+  if (is.null(d$method)) d$method <- "pairwise"
+  check(string(d$method) && d$method %in% c("pairwise", "lrt", "both"),
+        "differential.method")
   # Older configurations only define differential.pvalue and implicitly use it.
   if (is.null(d$pvalue_type)) d$pvalue_type <- "pvalue"
   check(string(d$pvalue_type) && d$pvalue_type %in% c("pvalue", "padj"),
@@ -72,6 +76,16 @@ get_significance_setting <- function(config) {
     stop("Missing or invalid setting: differential.", metric, call. = FALSE)
   list(metric = metric, cutoff = cutoff)
 }
+
+selected_methods <- function(config) {
+  method <- config$differential$method
+  if (!is.character(method) || length(method) != 1L || is.na(method) ||
+      !method %in% c("pairwise", "lrt", "both"))
+    stop("Missing or invalid setting: differential.method", call. = FALSE)
+  if (method == "both") c("pairwise", "lrt") else method
+}
+
+method_output_dir <- function(root, method) file.path(root, method)
 
 # Run one KEGG request through the configured proxy or directly, then restore
 # the caller's proxy environment even if the request fails.
@@ -192,20 +206,56 @@ passes_significance <- function(data, lfc, cutoff,
   valid & value < cutoff & fc_pass
 }
 
-# Allow a fresh directory or the next step of a staged run, never replace existing results.
-check_destination <- function(out, mode) {
-  if (mode == "--plots-only") {
-    if (!file.exists(file.path(out, "de_input.rds"))) stop("Missing de_input.rds in ", out)
-    files <- list.files(out, all.files = TRUE, no.. = TRUE)
-    occupied <- any(grepl("^(venn|cluster_|mfuzz_|enrich|deg_union|union_sample_tpm|excluded_constant|summary[.]csv|plot_session)", files))
-  } else if (mode == "--enrich-only") {
-    if (!file.exists(file.path(out, "mfuzz_genes.csv"))) stop("Missing mfuzz_genes.csv in ", out)
-    occupied <- any(file.exists(file.path(out, c("enrich", "enrich_session.txt"))))
-  } else {
-    occupied <- file.exists(out) && (!dir.exists(out) ||
-                 length(list.files(out, all.files = TRUE, no.. = TRUE)) > 0L)
+# LRT has one omnibus test and no directional log2 fold change of its own.
+# Apply the selected significance metric to the omnibus result and a separate
+# effect-size guard to the largest absolute model-based pairwise contrast.
+passes_lrt <- function(data, lfc, cutoff, metric = c("pvalue", "padj")) {
+  metric <- match.arg(metric)
+  if (!"max_abs_log2FC" %in% names(data))
+    stop("LRT results are missing column: max_abs_log2FC", call. = FALSE)
+  if (!metric %in% names(data))
+    stop("LRT results are missing significance column: ", metric, call. = FALSE)
+  value <- data[[metric]]
+  effect <- data$max_abs_log2FC
+  if (!is.numeric(value) || !is.numeric(effect))
+    stop("LRT significance and effect columns must be numeric.", call. = FALSE)
+  metric_pass <- is.finite(value) & value < cutoff
+  effect_pass <- is.finite(effect) & effect > lfc
+  list(
+    passes_significance = metric_pass,
+    passes_effect = effect_pass,
+    selected = metric_pass & effect_pass
+  )
+}
+
+# Each configured method owns a complete branch below the run root. Validate
+# every target before starting so differential.method=both cannot fail only at branch two.
+check_destinations <- function(root, mode, methods) {
+  if (file.exists(root) && !dir.exists(root))
+    stop("paths.output exists and is not a directory: ", root)
+  if (dir.exists(root)) {
+    entries <- list.files(root, all.files = TRUE, no.. = TRUE)
+    unexpected <- setdiff(entries, c("pairwise", "lrt"))
+    if (length(unexpected))
+      stop("paths.output contains files outside method directories: ", root,
+           ". Choose a new output root.")
   }
-  if (occupied) stop("Existing results protected. Choose a new paths.output directory: ", out)
+  for (method in methods) {
+    out <- method_output_dir(root, method)
+    if (mode == "--plots-only") {
+      if (!file.exists(file.path(out, "de_input.rds"))) stop("Missing de_input.rds in ", out)
+      files <- list.files(out, all.files = TRUE, no.. = TRUE)
+      occupied <- any(grepl("^(venn|cluster_|mfuzz_|enrich|deg_union|union_sample_tpm|selected_sample_tpm|excluded_constant|summary[.]csv|plot_session|lrt_overview)", files))
+    } else if (mode == "--enrich-only") {
+      if (!file.exists(file.path(out, "mfuzz_genes.csv"))) stop("Missing mfuzz_genes.csv in ", out)
+      occupied <- any(file.exists(file.path(out, c("enrich", "enrich_session.txt"))))
+    } else {
+      occupied <- file.exists(out) && (!dir.exists(out) ||
+                   length(list.files(out, all.files = TRUE, no.. = TRUE)) > 0L)
+    }
+    if (occupied) stop("Existing results protected. Choose a new paths.output directory: ", root)
+  }
+  invisible(TRUE)
 }
 
 # The four reference shapes have a defined display order. Other fits retain model IDs.
