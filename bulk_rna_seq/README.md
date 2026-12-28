@@ -12,7 +12,7 @@ GO/KEGG 富集、preranked GSEA 和通路绘图逻辑。模块内的 `config.yml
 ```text
 bulk_rna_seq/
   config.yml
-  run_all.R                统一入口：串行执行 00 -> 05
+  run_all.R                统一入口：默认串行执行 00 -> 05；可关闭 GSEA
   module.R                 配置校验、输入解析、输出路径与绘图辅助
   00_QualityCtr.R          Salmon 汇总、低表达过滤与 QC
   01_Desseq2.R             差异分析、VST 与注释
@@ -74,7 +74,7 @@ $r = 'D:\APP_lab\R-4.5.0\bin\Rscript.exe'
 | `thresholds` | QC 低表达过滤和差异基因筛选阈值；`pvalue_type` 选择 `pvalue` 或 `padj`，`log2FC` 填原始倍数 |
 | `species` | DE 注释和富集共用的 OrgDb，以及 KEGG 物种代码 |
 | `enrichment` | GO、KEGG 的 P/q 阈值（默认 P < 0.05、q < 0.2），以及 KEGG 请求使用的可选代理 |
-| `gsea` | 排序字段、重复 Entrez 合并方法、基因集来源及 GSEA 参数 |
+| `gsea` | `enabled` 控制是否执行步骤 05（默认 `true`）；其余为排序字段、重复 Entrez 合并方法、基因集来源及 GSEA 参数 |
 | `plotting` | 热图色阶数量与 z-score 显示上限、Top 热图上下调各取基因数、富集图条目数和火山图坐标范围 |
 
 `input/samples.example.csv` 给出最小可复制模板；复制为本地样本表（例如
@@ -125,6 +125,21 @@ groups:
 解析。各基因集来源的输入格式见 [GSEA 基因集说明](docs/gene_sets.md)。
 `enrichment.proxy_retry` 设为 `null` 可在不经过本机代理的环境关闭代理。
 
+### 控制是否运行 GSEA
+
+`gsea.enabled` 是完整流程的开关，默认开启：
+
+```yaml
+gsea:
+  enabled: true       # 改为 false 时跳过 05_gsea.R
+```
+
+设为 `false` 后，`run_all.R` 只执行 `00 -> 04`，不创建 `gsea/` 目录，也不检查
+`gsea.ranking`、`gsea.gene_sets` 和 `gsea.parameters` 的其余设置。`--check`
+仍会正常检查输入并显示 `GSEA: disabled`。缺少 `enabled` 字段的旧配置默认按
+`true` 处理。直接运行 `05_gsea.R` 也遵守该开关；需要单独补跑时先设为
+`true`，再运行 `Rscript 05_gsea.R --config FILE`。
+
 ### 差异基因显著性口径
 
 `thresholds.pvalue_type` 统一决定火山图、热图和富集基因列表使用哪种显著性指标，
@@ -157,8 +172,9 @@ GSEA 仍用 BH 校正后的通路 `padj < 0.05` 判定显著通路。
 ```
 
 完整流程让每一步在独立 R 进程中执行，遇到失败立即停止，并将日志写到
-`<paths.output>/logs/run_<时间>/`。六个阶段都成功后，输出位于
-`<paths.output>/{qc,deseq2,volcano,heatmap,enrich,gsea}/`。
+`<paths.output>/logs/run_<时间>/`。`gsea.enabled: true` 时执行六个阶段，全部
+成功后输出位于 `<paths.output>/{qc,deseq2,volcano,heatmap,enrich,gsea}/`；
+设为 `false` 时只执行并记录前五个阶段，输出目录中不含 `gsea/`。
 
 `run_all.R` 在 `paths.output` 已存在且非空时会拒绝覆盖。重复分析、换参数或
 失败后重试时，请新建输出目录或复制配置并修改 `paths.output`。需要单独重跑
@@ -189,8 +205,8 @@ local({
 | `volcano/` | `volcano_basic`、`volcano_enhanced`、`volcano_md` 的 PNG/PDF |
 | `heatmap/` | `heatmap_all_genes`（全部达标差异基因的 VST 行 z-score 聚类总览）与 `heatmap_topn`（上下调各前 N 个显著基因的 VST 行 z-score 符号热图），均导出 PNG/PDF |
 | `enrich/` | `go_up/down.csv`、`kegg_up/down.csv` 及对应柱状图、气泡图 PNG/PDF |
-| `gsea/` | Entrez 排序、完整与显著 GSEA 表、`gsea_results.Rdata`、总览图、单通路富集图及会话信息 |
-| `logs/` | 仅完整入口生成的六阶段运行日志 |
+| `gsea/` | `gsea.enabled: true` 时生成：Entrez 排序、完整与显著 GSEA 表、`gsea_results.Rdata`、总览图、单通路富集图及会话信息 |
+| `logs/` | 仅完整入口生成的运行日志；开启 GSEA 时六个阶段日志，关闭时五个 |
 
 ## GSEA 单通路绘图
 

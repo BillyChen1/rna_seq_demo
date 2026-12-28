@@ -20,9 +20,9 @@ case <- file.path(box, "my project")
 dir.create(case)
 config_file <- file.path(case, "custom.yml")
 lines <- readLines(file.path(module, "config.yml"), encoding = "UTF-8")
-lines <- sub('  samples: "input/samples.csv"', '  samples: "samples.csv"', lines, fixed = TRUE)
-lines <- sub('  quant_dir: "input/quant"', '  quant_dir: "quant"', lines, fixed = TRUE)
-lines <- sub('  tx2gene: "input/tx2gene.csv"', '  tx2gene: "tx2gene.csv"', lines, fixed = TRUE)
+lines <- sub('^  samples:.*$', '  samples: "samples.csv"', lines)
+lines <- sub('^  quant_dir:.*$', '  quant_dir: "quant"', lines)
+lines <- sub('^  tx2gene:.*$', '  tx2gene: "tx2gene.csv"', lines)
 lines <- sub('^  output:.*$', '  output: "runs/default"', lines)
 lines <- sub('^  control_desc:.*$', '  control_desc: "ctrl"', lines)
 lines <- sub('^  treat_desc:.*$', '  treat_desc: "case"', lines)
@@ -42,6 +42,7 @@ stopifnot(
   cfg$enrichment$go_qvalue == 0.2,
   cfg$enrichment$kegg_pvalue == 0.05,
   cfg$enrichment$kegg_qvalue == 0.2,
+  isTRUE(cfg$gsea$enabled),
   cfg$gsea$parameters$padj_cutoff == 0.05,
   cfg$plotting$heatmap_z_limit == 2,
   cfg$plotting$top_genes_heatmap == 20
@@ -92,6 +93,24 @@ legacy_plot_cfg <- read_config(write_case_config(
   lines[!grepl('^  heatmap_z_limit:', lines)]
 ))
 stopifnot(legacy_plot_cfg$plotting$heatmap_z_limit == 2)
+
+legacy_gsea_cfg <- read_config(write_case_config(
+  "legacy-gsea.yml",
+  lines[!grepl('^  enabled:', lines)]
+))
+stopifnot(isTRUE(legacy_gsea_cfg$gsea$enabled))
+expect_error(
+  read_config(write_case_config(
+    "bad-gsea-switch.yml",
+    sub('^  enabled:.*$', '  enabled: "sometimes"', lines)
+  )),
+  "gsea.enabled"
+)
+disabled_bad_gsea <- sub('^  enabled:.*$', '  enabled: false', lines)
+disabled_bad_gsea <- sub('^    source:.*$', '    source: ""', disabled_bad_gsea)
+stopifnot(!isTRUE(read_config(write_case_config(
+  "disabled-bad-gsea.yml", disabled_bad_gsea
+))$gsea$enabled))
 
 # Raw p and adjusted p select different genes; NA and exact-boundary values
 # must never be treated as significant.
@@ -197,6 +216,20 @@ stopifnot(
   identical(readLines(calls, warn = FALSE), rep(sprintf("%02d", 0:5), 2L)),
   length(list.files(file.path(case, "runs/custom/logs"))) == 1L,
   length(list.files(file.path(case, "runs/custom/logs", list.files(file.path(case, "runs/custom/logs"))))) == 6L
+)
+
+# Disabling GSEA dispatches only steps 00-04 and creates five stage logs.
+disabled_lines <- sub('^  enabled:.*$', '  enabled: false', lines)
+disabled_lines <- sub('^  output:.*$', '  output: "runs/no-gsea"', disabled_lines)
+config_file <- write_case_config("disabled.yml", disabled_lines)
+launch()
+no_gsea_out <- file.path(case, "runs/no-gsea")
+no_gsea_logs <- list.files(file.path(no_gsea_out, "logs"), full.names = TRUE)
+stopifnot(
+  identical(tail(readLines(calls, warn = FALSE), 5L), sprintf("%02d", 0:4)),
+  length(no_gsea_logs) == 1L,
+  length(list.files(no_gsea_logs)) == 5L,
+  !file.exists(file.path(no_gsea_logs, "05_gsea.log"))
 )
 
 message("Offline bulk module tests passed.")

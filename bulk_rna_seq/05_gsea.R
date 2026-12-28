@@ -30,6 +30,9 @@ source(file.path(bulk_module_dir, "module.R"), encoding = "UTF-8")
 bulk_context <- init_module(bulk_module_dir, commandArgs(trailingOnly = TRUE))
 config <- bulk_context$config
 
+if (!isTRUE(config$gsea$enabled)) {
+  message("[05] GSEA disabled by gsea.enabled: false; skipping analysis.")
+} else {
 suppressPackageStartupMessages({
   library(fgsea)
   library(ggplot2)
@@ -629,3 +632,4 @@ cat(
     gsea_dir, top_n
   )
 )
+}

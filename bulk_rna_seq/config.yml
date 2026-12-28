@@ -7,9 +7,9 @@
 project: "pulpitis_vs_caries"
 
 paths:
-  samples: "input/samples.csv"
+  samples: "input/samples.human.csv"
   quant_dir: "input/quant"
-  tx2gene: "input/tx2gene.csv"
+  tx2gene: "input/tx2gene_grch38.csv"
   output: "runs/pulpitis_vs_caries"
 
 # sample,group 表中的分组名称。control_desc 为对照组，treat_desc 为处理组；
@@ -30,8 +30,8 @@ thresholds:
   min_replicates: 2         # QC 过滤：至少多少样本高于 low_expression
 
 species:
-  orgdb: "org.Mm.eg.db"     # 需支持 ENSEMBL、SYMBOL、ENTREZID
-  kegg_organism: "mmu"
+  orgdb: "org.Hs.eg.db"     # 需支持 ENSEMBL、SYMBOL、ENTREZID
+  kegg_organism: "hsa"
 
 # 富集分析。默认值与 clusterProfiler::enrichGO/enrichKEGG 一致：
 # 富集 P < 0.05 且 q < 0.2；GO 与 KEGG 均可独立调整。
@@ -44,6 +44,7 @@ enrichment:
 
 # Step 05 preranked GSEA
 gsea:
+  enabled: true                       # false 时完整流程跳过步骤 05，不生成 gsea/ 结果
   ranking:
     gene_id_column: "entrez"
     stat_column: "stat"

@@ -69,42 +69,48 @@ read_config <- function(file) {
   proxy <- cfg$enrichment$proxy_retry
   check(is.null(proxy) || string(proxy), "enrichment.proxy_retry")
 
-  for (key in c("gene_id_column", "stat_column", "duplicate_policy")) {
-    check(string(cfg$gsea$ranking[[key]]), paste0("gsea.ranking.", key))
-  }
-  check(cfg$gsea$ranking$duplicate_policy %in% c("max_abs", "mean", "median"),
-        "gsea.ranking.duplicate_policy")
-  source <- cfg$gsea$gene_sets$source
-  check(string(source) && source %in% c("go", "gmt", "msigdbr"),
-        "gsea.gene_sets.source")
-  if (source == "go") {
-    check(string(cfg$gsea$gene_sets$go$ontology) &&
-            toupper(cfg$gsea$gene_sets$go$ontology) %in% c("BP", "MF", "CC"),
-          "gsea.gene_sets.go.ontology")
-  }
-  if (source == "gmt") {
-    gmt <- cfg$gsea$gene_sets$gmt$file
-    check(string(gmt), "gsea.gene_sets.gmt.file")
-    cfg$gsea$gene_sets$gmt$file <- resolve_path(gmt, dirname(file))
-  }
-  if (source == "msigdbr") {
-    for (key in c("db_species", "species", "collection")) {
-      check(string(cfg$gsea$gene_sets$msigdbr[[key]]),
-            paste0("gsea.gene_sets.msigdbr.", key))
+  # Existing configurations without an explicit switch keep GSEA enabled.
+  if (is.null(cfg$gsea$enabled)) cfg$gsea$enabled <- TRUE
+  check(is.logical(cfg$gsea$enabled) && length(cfg$gsea$enabled) == 1L &&
+          !is.na(cfg$gsea$enabled), "gsea.enabled")
+  if (cfg$gsea$enabled) {
+    for (key in c("gene_id_column", "stat_column", "duplicate_policy")) {
+      check(string(cfg$gsea$ranking[[key]]), paste0("gsea.ranking.", key))
     }
+    check(cfg$gsea$ranking$duplicate_policy %in% c("max_abs", "mean", "median"),
+          "gsea.ranking.duplicate_policy")
+    source <- cfg$gsea$gene_sets$source
+    check(string(source) && source %in% c("go", "gmt", "msigdbr"),
+          "gsea.gene_sets.source")
+    if (source == "go") {
+      check(string(cfg$gsea$gene_sets$go$ontology) &&
+              toupper(cfg$gsea$gene_sets$go$ontology) %in% c("BP", "MF", "CC"),
+            "gsea.gene_sets.go.ontology")
+    }
+    if (source == "gmt") {
+      gmt <- cfg$gsea$gene_sets$gmt$file
+      check(string(gmt), "gsea.gene_sets.gmt.file")
+      cfg$gsea$gene_sets$gmt$file <- resolve_path(gmt, dirname(file))
+    }
+    if (source == "msigdbr") {
+      for (key in c("db_species", "species", "collection")) {
+        check(string(cfg$gsea$gene_sets$msigdbr[[key]]),
+              paste0("gsea.gene_sets.msigdbr.", key))
+      }
+    }
+    p <- cfg$gsea$parameters
+    check(number(p$min_size, 1, integer = TRUE), "gsea.parameters.min_size")
+    check(number(p$max_size, 2, integer = TRUE) && p$max_size > p$min_size,
+          "gsea.parameters.max_size")
+    check(number(p$gsea_param, 0), "gsea.parameters.gsea_param")
+    check(number(p$eps, 0), "gsea.parameters.eps")
+    check(number(p$n_perm_simple, 1, integer = TRUE), "gsea.parameters.n_perm_simple")
+    check(number(p$seed, 0, integer = TRUE), "gsea.parameters.seed")
+    check(number(p$padj_cutoff, 0, 1), "gsea.parameters.padj_cutoff")
+    check(number(p$top_n, 1, integer = TRUE), "gsea.parameters.top_n")
+    check(number(p$enrichment_plots, 0, integer = TRUE),
+          "gsea.parameters.enrichment_plots")
   }
-  p <- cfg$gsea$parameters
-  check(number(p$min_size, 1, integer = TRUE), "gsea.parameters.min_size")
-  check(number(p$max_size, 2, integer = TRUE) && p$max_size > p$min_size,
-        "gsea.parameters.max_size")
-  check(number(p$gsea_param, 0), "gsea.parameters.gsea_param")
-  check(number(p$eps, 0), "gsea.parameters.eps")
-  check(number(p$n_perm_simple, 1, integer = TRUE), "gsea.parameters.n_perm_simple")
-  check(number(p$seed, 0, integer = TRUE), "gsea.parameters.seed")
-  check(number(p$padj_cutoff, 0, 1), "gsea.parameters.padj_cutoff")
-  check(number(p$top_n, 1, integer = TRUE), "gsea.parameters.top_n")
-  check(number(p$enrichment_plots, 0, integer = TRUE),
-        "gsea.parameters.enrichment_plots")
 
   plotting <- cfg$plotting
   # Configurations created before clipped z-score heatmaps omit this setting.

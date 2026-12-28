@@ -47,9 +47,10 @@ local({
     "01_Desseq2.R",
     "02_volcano.R",
     "03_heatmap.R",
-    "04_enrich.R",
-    "05_gsea.R"
+    "04_enrich.R"
   )
+  if (config$gsea$enabled) pipeline_scripts <- c(pipeline_scripts, "05_gsea.R")
+  pipeline_range <- sprintf("00 -> %02d", length(pipeline_scripts) - 1L)
   if (mode == "--check") {
     inputs <- read_pipeline_inputs(config)
     message("Project: ", config$project)
@@ -60,6 +61,7 @@ local({
       paste(inputs$manifest$sample, collapse = ", "), "), ",
       nrow(inputs$txmap), " transcript IDs"
     )
+    message("GSEA: ", if (config$gsea$enabled) "enabled" else "disabled")
     message("Input check passed. No analysis or output files created.")
   } else {
     rscript <- find_rscript()
@@ -82,7 +84,7 @@ local({
       stop("Cannot create log directory: ", log_dir, call. = FALSE)
     }
     cat("============================================================\n")
-    cat("Bulk RNA-seq pipeline: 00 -> 05 (serial)\n")
+    cat("Bulk RNA-seq pipeline: ", pipeline_range, " (serial)\n", sep = "")
     cat("Project : ", config$project, "\n", sep = "")
     cat("Config  : ", config_file, "\n", sep = "")
     cat("Output  : ", out, "\n", sep = "")
@@ -123,6 +125,9 @@ local({
       }
       cat(sprintf("OK (%.1fs)\n", elapsed))
     }
-    cat("\nAll 6 steps completed successfully.\nLogs: ", log_dir, "\n", sep = "")
+    cat(sprintf(
+      "\nAll %d steps completed successfully.\nLogs: %s\n",
+      length(pipeline_scripts), log_dir
+    ))
   }
 })
