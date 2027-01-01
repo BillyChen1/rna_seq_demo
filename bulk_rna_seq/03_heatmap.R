@@ -96,8 +96,7 @@ annotation_colors <- list(group = stats::setNames(
 centered_color_count <- if (plot_colors %% 2L == 0L) plot_colors + 1L else plot_colors
 heatmap_palette <- colorRampPalette(
   c(
-    "#053061", "#2166AC", "#4393C3", "#92C5DE", "#FFFFFF",
-    "#F4A582", "#D6604D", "#B2182B", "#67001F"
+    "#126392","#77B8D6","#FFFEFB","#EB9982","#B53419"
   )
 )(centered_color_count)
 heatmap_breaks <- seq(-z_limit, z_limit, length.out = centered_color_count + 1L)
